@@ -1,0 +1,241 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api, money, fmtDate, Icon, Sheet, todayIso } from "./ui";
+import { CatOptions } from "./Activity";
+
+export default function Plans({ tab, setTab, categories, toast, version, refresh }) {
+  return (
+    <div className="page">
+      <div className="seg">
+        {["goals", "bills", "debts", "cash"].map((t) => (
+          <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
+        ))}
+      </div>
+      {tab === "goals" && <Goals toast={toast} />}
+      {tab === "bills" && <Bills toast={toast} />}
+      {tab === "debts" && <Debts toast={toast} />}
+      {tab === "cash" && <Cash categories={categories} toast={toast} version={version} refresh={refresh} />}
+    </div>
+  );
+}
+
+function useList(kind) {
+  const [items, setItems] = useState(null);
+  const load = () => api(`/api/items/${kind}`).then((r) => setItems(r.items)).catch(() => setItems([]));
+  useEffect(() => { load(); }, [kind]);
+  return [items, load];
+}
+
+function Goals({ toast }) {
+  const [items, load] = useList("goals");
+  const [adding, setAdding] = useState(false);
+  const [contrib, setContrib] = useState(null);
+  return (
+    <>
+      {items && items.length === 0 && <div className="card empty">Save toward something — a vacation, a new car, an emergency fund.</div>}
+      {items?.map((g) => {
+        const pct = Number(g.target) > 0 ? Math.min(100, (Number(g.saved) / Number(g.target)) * 100) : 0;
+        return (
+          <div key={g.id} className="card">
+            <div className="row"><b style={{ fontSize: 17 }}>{g.name}</b><span className="small muted">{Math.round(pct)}%</span></div>
+            <div className="bar" style={{ height: 10 }}><div style={{ width: pct + "%", background: "var(--good)" }} /></div>
+            <div className="cat-sub num"><span>{money(g.saved)} saved</span><span>Goal {money(g.target)}{g.due ? ` by ${fmtDate(g.due)}` : ""}</span></div>
+            <div className="grid2" style={{ marginTop: 12 }}>
+              <button className="btn sm secondary" style={{ width: "100%" }} onClick={() => setContrib(g)}>Add money</button>
+              <button className="btn sm ghost" style={{ width: "100%" }} onClick={async () => { if (confirm(`Delete ${g.name}?`)) { await api(`/api/items/goals?id=${g.id}`, { method: "DELETE" }); load(); } }}>Delete</button>
+            </div>
+          </div>
+        );
+      })}
+      <button className="btn secondary" onClick={() => setAdding(true)}><Icon name="plus" size={18} /> New goal</button>
+      {adding && <ItemForm title="New goal" kind="goals" fields={[["name", "Goal name", "text"], ["target", "Target amount", "money"], ["saved", "Already saved", "money"], ["due", "Target date (optional)", "date"]]}
+        onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); toast("Goal added"); }} />}
+      {contrib && <AmountSheet title={`Add to ${contrib.name}`} onClose={() => setContrib(null)} onSave={async (v) => {
+        await api("/api/items/goals", { method: "PATCH", body: { id: contrib.id, saved: Number(contrib.saved) + v } });
+        setContrib(null); load(); toast("Saved!");
+      }} />}
+    </>
+  );
+}
+
+function Bills({ toast }) {
+  const [items, load] = useList("bills");
+  const [adding, setAdding] = useState(false);
+  const today = new Date().getDate();
+  const total = (items || []).reduce((s, b) => s + Number(b.amount), 0);
+  return (
+    <>
+      <div className="card"><div className="small muted">Monthly bills</div><div className="big num">{money(total)}</div></div>
+      <div className="card">
+        {items && items.length === 0 && <div className="empty">Add your recurring bills to see what's coming up on your budget screen.</div>}
+        {items?.map((b) => {
+          const days = b.due_day - today;
+          return (
+            <div key={b.id} className="tx">
+              <span className="tx-icon">{b.due_day}</span>
+              <span className="tx-main"><div className="tx-desc">{b.name}</div>
+                <div className="tx-meta">{days === 0 ? "Due today" : days > 0 ? `Due in ${days} day${days > 1 ? "s" : ""}` : "Paid / passed this month"}{b.autopay ? " · Autopay" : ""}</div></span>
+              <span className="tx-amt num">{money(b.amount)}</span>
+              <button className="icon-btn" aria-label="Delete" onClick={async () => { if (confirm(`Delete ${b.name}?`)) { await api(`/api/items/bills?id=${b.id}`, { method: "DELETE" }); load(); } }}><Icon name="trash" size={16} /></button>
+            </div>
+          );
+        })}
+      </div>
+      <button className="btn secondary" onClick={() => setAdding(true)}><Icon name="plus" size={18} /> New bill</button>
+      {adding && <ItemForm title="New bill" kind="bills" fields={[["name", "Bill name", "text"], ["amount", "Amount", "money"], ["due_day", "Due day of month (1–31)", "day"], ["autopay", "On autopay", "check"]]}
+        onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); toast("Bill added"); }} />}
+    </>
+  );
+}
+
+function payoffMonths(balance, rate, payment) {
+  balance = Number(balance); payment = Number(payment); const r = Number(rate) / 100 / 12;
+  if (balance <= 0) return 0;
+  if (payment <= balance * r || payment <= 0) return null;
+  if (r === 0) return Math.ceil(balance / payment);
+  return Math.ceil(-Math.log(1 - (r * balance) / payment) / Math.log(1 + r));
+}
+
+function Debts({ toast }) {
+  const [items, load] = useList("debts");
+  const [adding, setAdding] = useState(false);
+  const [paying, setPaying] = useState(null);
+  const total = (items || []).reduce((s, d) => s + Number(d.balance), 0);
+  // snowball order: smallest balance first
+  const sorted = [...(items || [])].sort((a, b) => Number(a.balance) - Number(b.balance));
+  return (
+    <>
+      <div className="card"><div className="small muted">Total debt</div><div className="big num">{money(total)}</div>
+        {sorted.length > 1 && <div className="small muted">Snowball tip: pay extra on <b>{sorted.find((d) => Number(d.balance) > 0)?.name}</b> first (smallest balance).</div>}</div>
+      {items && items.length === 0 && <div className="card empty">Track loans and credit cards and watch them shrink.</div>}
+      {sorted.map((d) => {
+        const start = Number(d.start_balance) || Number(d.balance);
+        const pct = start > 0 ? Math.min(100, ((start - Number(d.balance)) / start) * 100) : 100;
+        const mo = payoffMonths(d.balance, d.rate, d.min_payment);
+        const when = mo != null ? new Date(new Date().getFullYear(), new Date().getMonth() + mo, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" }) : null;
+        return (
+          <div key={d.id} className="card">
+            <div className="row"><b style={{ fontSize: 17 }}>{d.name}</b><b className="num">{money(d.balance)}</b></div>
+            <div className="bar" style={{ height: 10 }}><div style={{ width: pct + "%", background: "var(--good)" }} /></div>
+            <div className="cat-sub num"><span>{Math.round(pct)}% paid off</span><span>{Number(d.rate)}% APR · {money(d.min_payment)}/mo</span></div>
+            <div className="small muted" style={{ marginTop: 6 }}>{Number(d.balance) <= 0 ? "Paid off! 🎉" : when ? `Paid off around ${when} at the minimum payment` : "Minimum payment doesn't cover interest — pay more to make progress."}</div>
+            <div className="grid2" style={{ marginTop: 12 }}>
+              <button className="btn sm secondary" style={{ width: "100%" }} onClick={() => setPaying(d)}>Log payment</button>
+              <button className="btn sm ghost" style={{ width: "100%" }} onClick={async () => { if (confirm(`Delete ${d.name}?`)) { await api(`/api/items/debts?id=${d.id}`, { method: "DELETE" }); load(); } }}>Delete</button>
+            </div>
+          </div>
+        );
+      })}
+      <button className="btn secondary" onClick={() => setAdding(true)}><Icon name="plus" size={18} /> New debt</button>
+      {adding && <ItemForm title="New debt" kind="debts" fields={[["name", "Name (e.g. Visa, Car loan)", "text"], ["balance", "Current balance", "money"], ["rate", "Interest rate (APR %)", "money"], ["min_payment", "Minimum monthly payment", "money"]]}
+        onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); toast("Debt added"); }} />}
+      {paying && <AmountSheet title={`Payment to ${paying.name}`} onClose={() => setPaying(null)} onSave={async (v) => {
+        await api("/api/items/debts", { method: "PATCH", body: { id: paying.id, balance: Math.max(0, Number(paying.balance) - v) } });
+        setPaying(null); load(); toast("Payment logged");
+      }} />}
+    </>
+  );
+}
+
+function Cash({ categories, toast, version, refresh }) {
+  const [data, setData] = useState(null);
+  const [adding, setAdding] = useState(null);
+  const load = () => api("/api/cash").then(setData);
+  useEffect(() => { load(); }, [version]);
+  return (
+    <>
+      <div className="card">
+        <div className="small muted">Cash on hand</div>
+        <div className={"big num " + ((data?.balance || 0) < 0 ? "bad" : "")}>{money(data?.balance || 0, true)}</div>
+        <div className="grid2" style={{ marginTop: 12 }}>
+          <button className="btn sm secondary" style={{ width: "100%" }} onClick={() => setAdding("in")}>+ Cash in</button>
+          <button className="btn sm secondary" style={{ width: "100%" }} onClick={() => setAdding("out")}>− Cash out</button>
+        </div>
+      </div>
+      <div className="card">
+        <h3>Cash activity</h3>
+        {data?.items.length === 0 && <div className="empty">Log cash you take out or spend so nothing slips through.</div>}
+        {data?.items.map((t) => (
+          <div key={t.id} className="tx">
+            <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.category_name ? ` · ${t.category_name}` : ""}</div></span>
+            <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
+          </div>
+        ))}
+      </div>
+      {adding && <CashForm dir={adding} categories={categories} onClose={() => setAdding(null)} onDone={(msg) => { setAdding(null); load(); refresh(); toast(msg); }} />}
+    </>
+  );
+}
+
+function CashForm({ dir, categories, onClose, onDone }) {
+  const [f, setF] = useState({ description: dir === "in" ? "ATM withdrawal" : "", amount: "", category_id: "", date: todayIso() });
+  const [err, setErr] = useState("");
+  async function save() {
+    try {
+      const r = await api("/api/transactions", { body: { date: f.date, description: f.description || "Cash", amount: (dir === "in" ? 1 : -1) * Number(f.amount), category_id: f.category_id || undefined, source: "cash" } });
+      onDone(r.review ? "Saved — waiting in Review (month closed)" : "Saved");
+    } catch (e) { setErr(e.message); }
+  }
+  return (
+    <Sheet title={dir === "in" ? "Cash in" : "Cash spent"} onClose={onClose}>
+      <div className="stack">
+        <div className="field"><label>Description</label><input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
+        <div className="grid2">
+          <div className="field"><label>Amount</label><input inputMode="decimal" autoFocus value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} /></div>
+          <div className="field"><label>Date</label><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
+        </div>
+        {dir === "out" && <div className="field"><label>Category</label><select value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}><option value="">Choose…</option><CatOptions categories={categories} /></select></div>}
+        {dir === "in" && <p className="small muted" style={{ margin: 0 }}>Cash taken from your bank (ATM) isn't new income — leave the category empty, or pick an income category if this is money you earned.</p>}
+        {dir === "in" && <div className="field"><label>Category (optional)</label><select value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}><option value="">None</option><CatOptions categories={categories.filter((c) => c.kind === "income")} /></select></div>}
+        {err && <div className="error">{err}</div>}
+        <button className="btn" onClick={save} disabled={!f.amount}>Save</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function ItemForm({ title, kind, fields, onClose, onDone }) {
+  const [f, setF] = useState({});
+  const [err, setErr] = useState("");
+  async function save() {
+    try {
+      const body = {};
+      for (const [k, , t] of fields) {
+        if (t === "money") body[k] = f[k] ? Number(f[k]) : 0;
+        else if (t === "day") body[k] = Math.min(31, Math.max(1, Number(f[k]) || 1));
+        else if (t === "check") body[k] = !!f[k];
+        else if (f[k]) body[k] = f[k];
+      }
+      await api(`/api/items/${kind}`, { body });
+      onDone();
+    } catch (e) { setErr(e.message); }
+  }
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <div className="stack">
+        {fields.map(([k, label, t]) => t === "check" ? (
+          <label key={k} className="row" style={{ justifyContent: "flex-start", gap: 10 }}><input type="checkbox" checked={!!f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} style={{ width: 20, height: 20 }} /> {label}</label>
+        ) : (
+          <div key={k} className="field"><label>{label}</label>
+            <input type={t === "date" ? "date" : "text"} inputMode={t === "money" ? "decimal" : t === "day" ? "numeric" : undefined}
+              value={f[k] || ""} onChange={(e) => setF({ ...f, [k]: t === "money" || t === "day" ? e.target.value.replace(/[^\d.]/g, "") : e.target.value })} />
+          </div>
+        ))}
+        {err && <div className="error">{err}</div>}
+        <button className="btn" onClick={save}>Save</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function AmountSheet({ title, onClose, onSave }) {
+  const [v, setV] = useState("");
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <div className="stack">
+        <div className="field"><label>Amount</label><input autoFocus inputMode="decimal" value={v} onChange={(e) => setV(e.target.value.replace(/[^\d.]/g, ""))} /></div>
+        <button className="btn" disabled={!Number(v)} onClick={() => onSave(Number(v))}>Save</button>
+      </div>
+    </Sheet>
+  );
+}

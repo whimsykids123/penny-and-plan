@@ -1,0 +1,137 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api, money, fmtDate, Icon, Sheet, monthLabel } from "./ui";
+
+export default function Activity({ ym, filter, setFilter, categories, latestOpen, refresh, openTx, version, toast }) {
+  const [items, setItems] = useState(null);
+  const [q, setQ] = useState("");
+
+  useEffect(() => {
+    setItems(null);
+    const url = filter === "review" ? "/api/transactions?view=review" : `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&uncategorized=1" : ""}`;
+    api(url).then((r) => setItems(r.items)).catch(() => setItems([]));
+  }, [ym, filter, version]);
+
+  const catName = (id) => categories.find((c) => c.id === id)?.name;
+  const shown = (items || []).filter((t) => !q || t.description.toLowerCase().includes(q.toLowerCase()));
+
+  async function quickCat(t, cid) {
+    try { await api(`/api/transactions/${t.id}`, { method: "PATCH", body: { category_id: cid ? Number(cid) : null } }); refresh(); }
+    catch (e) { toast(e.message); }
+  }
+
+  return (
+    <div className="page">
+      <div className="seg">
+        <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>All</button>
+        <button className={filter === "uncategorized" ? "on" : ""} onClick={() => setFilter("uncategorized")}>Uncategorized</button>
+        <button className={filter === "review" ? "on" : ""} onClick={() => setFilter("review")}>Review</button>
+      </div>
+      {filter !== "review" && <input placeholder="Search transactions" value={q} onChange={(e) => setQ(e.target.value)} />}
+      {filter === "review" && (
+        <div className="banner"><Icon name="inbox" /><span className="grow">These came in after their month was closed. Choose which month each belongs to.</span></div>
+      )}
+      <div className="card">
+        {!items && <div className="empty"><span className="spin" /></div>}
+        {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All categorized. Nice!" : "No transactions this month yet."}</div>}
+        {shown.map((t) => (
+          filter === "review" ? (
+            <ReviewRow key={t.id} t={t} latestOpen={latestOpen} categories={categories} refresh={refresh} toast={toast} />
+          ) : filter === "uncategorized" ? (
+            <div key={t.id} className="tx" style={{ flexWrap: "wrap" }}>
+              <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.account_name ? ` · ${t.account_name}` : ""}</div></span>
+              <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
+              <select style={{ marginTop: 8 }} value="" onChange={(e) => quickCat(t, e.target.value)}>
+                <option value="">Choose category…</option>
+                <CatOptions categories={categories} />
+              </select>
+            </div>
+          ) : (
+            <button key={t.id} className="tx" onClick={() => openTx(t)}>
+              <span className="tx-icon">{(catName(t.category_id) || "?").slice(0, 1)}</span>
+              <span className="tx-main">
+                <div className="tx-desc">{t.description}</div>
+                <div className="tx-meta">{fmtDate(t.date)} · {catName(t.category_id) || <span className="tag">Uncategorized</span>}{t.source === "cash" ? " · Cash" : t.account_name ? ` · ${t.account_name}` : ""}</div>
+              </span>
+              <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
+            </button>
+          )
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function CatOptions({ categories }) {
+  const groups = [...new Set(categories.map((c) => c.grp))];
+  return groups.map((g) => (
+    <optgroup key={g} label={g}>{categories.filter((c) => c.grp === g).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
+  ));
+}
+
+function ReviewRow({ t, latestOpen, categories, refresh, toast }) {
+  const own = t.ym;
+  const [target, setTarget] = useState(latestOpen || own);
+  const [cat, setCat] = useState(t.category_id || "");
+  const opts = [...new Set([latestOpen, own].filter(Boolean))];
+  async function assign() {
+    try { await api(`/api/transactions/${t.id}`, { method: "PATCH", body: { assign_ym: target, category_id: cat ? Number(cat) : null } }); refresh(); toast("Moved"); }
+    catch (e) { toast(e.message); }
+  }
+  async function del() {
+    if (!confirm("Delete this transaction?")) return;
+    await api(`/api/transactions/${t.id}`, { method: "DELETE" }); refresh();
+  }
+  return (
+    <div className="tx" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+      <div className="row">
+        <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)} · dated in {monthLabel(own).name} (closed)</div></span>
+        <span className="tx-amt num">{money(t.amount, true)}</span>
+      </div>
+      <div className="grid2">
+        <select value={target} onChange={(e) => setTarget(e.target.value)}>
+          {opts.map((o) => <option key={o} value={o}>{monthLabel(o).name} {monthLabel(o).year}{o === own ? " (reopen first)" : ""}</option>)}
+        </select>
+        <select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Category…</option><CatOptions categories={categories} /></select>
+      </div>
+      <div className="grid2">
+        <button className="btn sm danger" style={{ width: "100%" }} onClick={del}>Delete</button>
+        <button className="btn sm" style={{ width: "100%" }} onClick={assign}>Move to {monthLabel(target).name}</button>
+      </div>
+    </div>
+  );
+}
+
+export function TxSheet({ tx, categories, onClose, onDone, toast }) {
+  const [cat, setCat] = useState(tx.category_id || "");
+  const [desc, setDesc] = useState(tx.description);
+  const [amount, setAmount] = useState(String(Math.abs(tx.amount)));
+  const [dir, setDir] = useState(Number(tx.amount) > 0 ? "in" : "out");
+  const [err, setErr] = useState("");
+  async function save() {
+    try {
+      await api(`/api/transactions/${tx.id}`, { method: "PATCH", body: { category_id: cat ? Number(cat) : null, description: desc, amount: (dir === "in" ? 1 : -1) * (Number(amount) || 0) } });
+      onDone();
+    } catch (e) { setErr(e.message); }
+  }
+  async function del() {
+    if (!confirm("Delete this transaction?")) return;
+    try { await api(`/api/transactions/${tx.id}`, { method: "DELETE" }); onDone(); } catch (e) { setErr(e.message); }
+  }
+  return (
+    <Sheet title="Transaction" onClose={onClose}>
+      <div className="stack">
+        <div className="small muted">{fmtDate(tx.date)} · {tx.source === "bank" ? `From ${tx.account_name || "bank"}` : tx.source === "photo" ? "From statement photo" : tx.source === "cash" ? "Cash" : "Added by hand"}</div>
+        <div className="field"><label>Description</label><input value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
+        <div className="grid2">
+          <div className="field"><label>Amount</label><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} /></div>
+          <div className="field"><label>Type</label><select value={dir} onChange={(e) => setDir(e.target.value)}><option value="out">Money out</option><option value="in">Money in</option></select></div>
+        </div>
+        <div className="field"><label>Category</label><select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Uncategorized</option><CatOptions categories={categories} /></select></div>
+        {err && <div className="error">{err}</div>}
+        <button className="btn" onClick={save}>Save</button>
+        <button className="btn danger" onClick={del}><Icon name="trash" size={18} /> Delete</button>
+      </div>
+    </Sheet>
+  );
+}

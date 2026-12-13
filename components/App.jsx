@@ -1,0 +1,135 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { api, Icon, monthLabel, shiftYm, todayYm, Toast } from "./ui";
+import { THEMES } from "@/lib/themes";
+import Auth from "./Auth";
+import Onboarding from "./Onboarding";
+import Budget from "./Budget";
+import Activity, { TxSheet } from "./Activity";
+import Plans from "./Plans";
+import Reports from "./Reports";
+import Settings from "./Settings";
+import Chat from "./Chat";
+import AddSheet from "./AddSheet";
+
+function applyTheme(key) {
+  const t = THEMES[key] || THEMES.coral;
+  const r = document.documentElement.style;
+  r.setProperty("--bg", t.bg); r.setProperty("--surface", t.surface); r.setProperty("--ink", t.ink);
+  r.setProperty("--muted", t.muted); r.setProperty("--line", t.line); r.setProperty("--primary", t.primary);
+  r.setProperty("--primary-soft", t.primarySoft); r.setProperty("--accent", t.accent);
+  r.setProperty("--good", t.good); r.setProperty("--bad", t.bad);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.bg);
+  return t;
+}
+
+export default function App() {
+  const [me, setMe] = useState(undefined);
+  const [themeKey, setThemeKey] = useState("coral");
+  const [ym, setYm] = useState(todayYm());
+  const [tab, setTab] = useState("budget");
+  const [actFilter, setActFilter] = useState("all");
+  const [planTab, setPlanTab] = useState("goals");
+  const [data, setData] = useState(null);
+  const [cats, setCats] = useState([]);
+  const [version, setVersion] = useState(0);
+  const [chat, setChat] = useState(false);
+  const [add, setAdd] = useState(null); // null | "menu" | "manual" | "photo" | "bank"
+  const [tx, setTx] = useState(null);
+  const [toastText, setToastText] = useState("");
+
+  const toast = useCallback((t) => { setToastText(t); clearTimeout(window.__pt); window.__pt = setTimeout(() => setToastText(""), 2800); }, []);
+  const loadMe = useCallback(async () => {
+    const r = await api("/api/me").catch(() => ({ user: null }));
+    setMe(r);
+    if (r.user) setThemeKey(r.user.theme);
+    return r;
+  }, []);
+  const refresh = useCallback(() => setVersion((v) => v + 1), []);
+
+  useEffect(() => { loadMe(); }, [loadMe]);
+  useEffect(() => { applyTheme(themeKey); }, [themeKey]);
+
+  useEffect(() => {
+    if (!me?.user?.setup_done) return;
+    api(`/api/month?ym=${ym}`).then(setData).catch((e) => toast(e.message));
+    api("/api/categories").then((r) => setCats(r.items)).catch(() => {});
+  }, [me, ym, version]);
+
+  // auto-sync linked banks when the app opens (at most every 3 hours)
+  useEffect(() => {
+    if (!me?.user?.setup_done) return;
+    api("/api/bank").then(async (r) => {
+      if (!r.accounts.length) return;
+      const last = Math.min(...r.accounts.map((a) => (a.synced_at ? new Date(a.synced_at).getTime() : 0)));
+      if (Date.now() - last > 3 * 3600 * 1000) {
+        const s = await api("/api/bank/sync", { body: {} }).catch(() => null);
+        if (s?.added) { toast(`${s.added} new transaction${s.added > 1 ? "s" : ""} from your bank`); refresh(); }
+      }
+    }).catch(() => {});
+  }, [me?.user?.id]);
+
+  if (me === undefined) return <div className="auth"><span className="spin" /></div>;
+  if (!me.user) return <Auth onDone={loadMe} />;
+  if (!me.user.setup_done) return <Onboarding user={me.user} onDone={async (next) => { await loadMe(); if (next) setAdd(next); }} />;
+
+  const theme = THEMES[themeKey] || THEMES.coral;
+  const user = me.user;
+  const { name, year } = monthLabel(ym);
+  const status = data?.ym === ym ? (data.month ? data.month.status : null) : undefined;
+  const goTo = (t, sub) => { setTab(t); if (t === "activity" && sub) setActFilter(sub); if (t === "plan" && sub) setPlanTab(sub); window.scrollTo(0, 0); };
+  const showMonth = tab === "budget" || tab === "activity";
+  const TITLES = { plan: "Plan", reports: "Reports", settings: "Settings" };
+
+  return (
+    <div className="app">
+      <header className="header">
+        <div className="header-top">
+          <div className="brand"><span className="brand-dot">P</span>Penny & Plan</div>
+          <div className="row" style={{ gap: 8 }}>
+            {showMonth && status !== undefined && (
+              <span className={"pill " + (status === "open" ? "open" : status === "closed" ? "closed" : "warn")}>
+                {status === "open" ? "Open" : status === "closed" ? <><Icon name="lock" size={11} /> Closed</> : "Not started"}
+              </span>
+            )}
+            <button className="icon-btn primary" onClick={() => setAdd("menu")} aria-label="Add"><Icon name="plus" size={18} /></button>
+          </div>
+        </div>
+        {showMonth ? (
+          <div className="month-row">
+            <div className="month-name">{name}<small>{year}</small></div>
+            <div className="arrows">
+              <button className="icon-btn" onClick={() => setYm(shiftYm(ym, -1))} aria-label="Previous month"><Icon name="chevL" /></button>
+              {ym !== todayYm() && <button className="icon-btn" style={{ width: "auto", padding: "0 10px", fontSize: 12, fontWeight: 700 }} onClick={() => setYm(todayYm())}>Today</button>}
+              <button className="icon-btn" onClick={() => setYm(shiftYm(ym, 1))} aria-label="Next month"><Icon name="chevR" /></button>
+            </div>
+          </div>
+        ) : (
+          <div className="month-name">{TITLES[tab]}</div>
+        )}
+      </header>
+
+      {tab === "budget" && <Budget ym={ym} data={data?.ym === ym ? data : null} user={user} theme={theme} refresh={refresh} toast={toast} goTo={goTo} openTx={setTx} />}
+      {tab === "activity" && <Activity ym={ym} filter={actFilter} setFilter={setActFilter} categories={cats} latestOpen={data?.latestOpen} refresh={refresh} openTx={setTx} version={version} toast={toast} />}
+      {tab === "plan" && <Plans tab={planTab} setTab={setPlanTab} categories={cats} toast={toast} version={version} refresh={refresh} />}
+      {tab === "reports" && <Reports ym={ym} theme={theme} />}
+      {tab === "settings" && <Settings user={user} members={me.members} refreshMe={loadMe} setTheme={setThemeKey} toast={toast} openBank={() => setAdd("bank")} bankVersion={version} categories={cats} refresh={refresh} />}
+
+      <button className="fab" onClick={() => setChat(true)} aria-label="Chat"><Icon name="chat" size={24} /></button>
+
+      <nav className="nav">
+        <div className="nav-inner">
+          {[["budget", "home", "Budget"], ["activity", "list", "Activity"], ["plan", "target", "Plan"], ["reports", "chart", "Reports"], ["settings", "gear", "Settings"]].map(([k, ic, label]) => (
+            <button key={k} className={tab === k ? "on" : ""} onClick={() => goTo(k)}><Icon name={ic} size={22} />{label}</button>
+          ))}
+        </div>
+      </nav>
+
+      {chat && <Chat ym={ym} user={user} onClose={() => setChat(false)} onChanged={(th) => { if (th) setThemeKey(th); refresh(); }} />}
+      {add && <AddSheet ym={ym} categories={cats} initial={add === "menu" ? null : add} bankInfo={{ appId: me.tellerAppId, env: me.tellerEnv }}
+        onClose={() => setAdd(null)} onDone={() => { setAdd(null); refresh(); }} toast={toast} />}
+      {tx && <TxSheet tx={tx} categories={cats} onClose={() => setTx(null)} onDone={() => { setTx(null); refresh(); }} toast={toast} />}
+      <Toast text={toastText} />
+    </div>
+  );
+}

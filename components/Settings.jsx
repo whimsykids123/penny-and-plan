@@ -1,0 +1,128 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api, money, Icon, fmtDate } from "./ui";
+import { THEMES } from "@/lib/themes";
+
+export default function Settings({ user, members, refreshMe, setTheme, toast, openBank, bankVersion, categories, refresh }) {
+  const [accounts, setAccounts] = useState(null);
+  const [syncing, setSyncing] = useState(false);
+  const [aiKey, setAiKey] = useState("");
+  const [newCat, setNewCat] = useState({ name: "", grp: "", kind: "expense" });
+
+  const loadBank = () => api("/api/bank").then((r) => setAccounts(r.accounts)).catch(() => setAccounts([]));
+  useEffect(() => { loadBank(); }, [bankVersion]);
+
+  async function save(body, msg) {
+    try { await api("/api/settings", { method: "PATCH", body }); await refreshMe(); if (msg) toast(msg); } catch (e) { toast(e.message); }
+  }
+  async function sync() {
+    setSyncing(true);
+    try { const r = await api("/api/bank/sync", { body: {} }); toast(r.errors?.length ? r.errors[0] : `Synced. ${r.added} new.`); loadBank(); refresh(); }
+    catch (e) { toast(e.message); }
+    setSyncing(false);
+  }
+  async function addCat() {
+    if (!newCat.name.trim()) return;
+    try { await api("/api/categories", { body: newCat }); setNewCat({ name: "", grp: "", kind: "expense" }); refresh(); toast("Category added"); } catch (e) { toast(e.message); }
+  }
+  async function renameCat(c) {
+    const n = prompt("Rename category", c.name);
+    if (n && n.trim()) { await api("/api/categories", { method: "PATCH", body: { id: c.id, name: n.trim() } }); refresh(); }
+  }
+  async function removeCat(c) {
+    if (confirm(`Remove ${c.name}? Past transactions are kept.`)) { await api("/api/categories", { method: "PATCH", body: { id: c.id, archived: true } }); refresh(); }
+  }
+  const groups = [...new Set(categories.map((c) => c.grp))];
+  const links = accounts ? [...new Map(accounts.map((a) => [a.link_id, a.institution])).entries()] : [];
+
+  return (
+    <div className="page">
+      <div className="card">
+        <h3>Color theme</h3>
+        <div className="swatches">
+          {Object.entries(THEMES).map(([k, t]) => (
+            <button key={k} className={"swatch" + (user.theme === k ? " on" : "")} onClick={() => { setTheme(k); save({ theme: k }); }}>
+              <span className="dots">{[t.bg, t.primary, t.accent].map((c, i) => <span key={i} style={{ background: c, borderColor: t.surface }} />)}</span>
+              <span className="small" style={{ fontWeight: 700 }}>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="card stack">
+        <h3>Budget style</h3>
+        <div className="seg">
+          <button className={user.budget_style === "zero" ? "on" : ""} onClick={() => save({ budget_style: "zero" }, "Every dollar gets a job")}>Every dollar</button>
+          <button className={user.budget_style === "limits" ? "on" : ""} onClick={() => save({ budget_style: "limits" }, "Spending limits")}>Limits</button>
+        </div>
+      </div>
+
+      <div className="card stack">
+        <h3>Linked banks & cards</h3>
+        {accounts === null && <span className="spin" />}
+        {accounts?.length === 0 && <div className="small muted">No banks linked yet.</div>}
+        {accounts?.map((a) => (
+          <div key={a.id} className="row">
+            <span><b>{a.name}</b>{a.last4 ? ` ••${a.last4}` : ""}<div className="small muted">{a.institution}{a.synced_at ? ` · synced ${fmtDate(a.synced_at)}` : ""}</div></span>
+            {a.balance != null && <b className="num">{money(a.balance, true)}</b>}
+          </div>
+        ))}
+        <div className="grid2">
+          <button className="btn sm secondary" style={{ width: "100%" }} onClick={openBank}><Icon name="plus" size={16} /> Link</button>
+          <button className="btn sm ghost" style={{ width: "100%" }} onClick={sync} disabled={syncing || !accounts?.length}>{syncing ? <span className="spin" /> : <><Icon name="sync" size={16} /> Sync now</>}</button>
+        </div>
+        {links.map(([id, inst]) => (
+          <button key={id} className="small link" style={{ textAlign: "left" }} onClick={async () => { if (confirm(`Disconnect ${inst}? Past transactions stay.`)) { await api(`/api/bank/${id}`, { method: "DELETE" }); loadBank(); } }}>Disconnect {inst}</button>
+        ))}
+      </div>
+
+      <div className="card stack">
+        <h3>Categories</h3>
+        {groups.map((g) => (
+          <div key={g}>
+            <div className="small muted" style={{ fontWeight: 700, margin: "6px 0" }}>{g}</div>
+            {categories.filter((c) => c.grp === g).map((c) => (
+              <div key={c.id} className="row" style={{ padding: "6px 0" }}>
+                <span>{c.name}</span>
+                <span className="row" style={{ gap: 12 }}><button className="small link" onClick={() => renameCat(c)}>Rename</button><button className="small link" style={{ color: "var(--bad)" }} onClick={() => removeCat(c)}>Remove</button></span>
+              </div>
+            ))}
+          </div>
+        ))}
+        <div className="grid2">
+          <input placeholder="New category" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} />
+          <input placeholder="Group" list="grp-opts" value={newCat.grp} onChange={(e) => setNewCat({ ...newCat, grp: e.target.value, kind: e.target.value.toLowerCase() === "income" ? "income" : "expense" })} />
+          <datalist id="grp-opts">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+        </div>
+        <button className="btn sm secondary" style={{ width: "100%" }} onClick={addCat}><Icon name="plus" size={16} /> Add category</button>
+      </div>
+
+      <div className="card stack">
+        <h3>Household</h3>
+        <div className="row"><span>{user.household_name}</span></div>
+        <div className="banner"><span className="grow">Invite code: <b style={{ letterSpacing: ".1em" }}>{user.invite_code}</b><div className="small" style={{ fontWeight: 500 }}>Share this so others can join your budget when they create an account.</div></span></div>
+        {members.map((m) => <div key={m.email} className="small">{m.name} <span className="muted">· {m.email}</span></div>)}
+      </div>
+
+      <div className="card stack">
+        <h3>Smarter chat (optional)</h3>
+        <p className="small muted" style={{ margin: 0 }}>The chat works free with simple commands. To let it understand anything you type, add your own Anthropic API key (from console.anthropic.com). You pay Anthropic directly for what you use, usually pennies.</p>
+        {user.has_ai ? (
+          <div className="row"><span className="pill open"><Icon name="check" size={12} /> AI key added</span><button className="small link" onClick={() => save({ ai_key: null }, "AI key removed")}>Remove</button></div>
+        ) : (
+          <>
+            <input type="password" placeholder="sk-ant-…" value={aiKey} onChange={(e) => setAiKey(e.target.value)} />
+            <button className="btn sm secondary" style={{ width: "100%" }} disabled={!aiKey} onClick={() => { save({ ai_key: aiKey }, "AI key saved"); setAiKey(""); }}>Save key</button>
+          </>
+        )}
+      </div>
+
+      <div className="card stack">
+        <h3>Account</h3>
+        <div className="small">{user.name} · {user.email}</div>
+        <button className="btn ghost" onClick={async () => { await api("/api/auth/logout", { body: {} }); location.reload(); }}>Sign out</button>
+      </div>
+      <p className="small muted" style={{ textAlign: "center" }}>Tip: on iPhone tap Share → Add to Home Screen. On Android tap ⋮ → Add to Home screen.</p>
+    </div>
+  );
+}

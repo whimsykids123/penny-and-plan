@@ -1,0 +1,332 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api, money, monthLabel, Icon, Sheet, Donut, fmtDate } from "./ui";
+
+export default function Budget({ ym, data, user, theme, refresh, toast, goTo, openTx }) {
+  const [openGroups, setOpenGroups] = useState({});
+  const [editing, setEditing] = useState(null);
+  const [starting, setStarting] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [catView, setCatView] = useState(null);
+  const [bills, setBills] = useState([]);
+  const { name } = monthLabel(ym);
+
+  useEffect(() => { api("/api/items/bills").then((r) => setBills(r.items)).catch(() => {}); }, [ym, data]);
+
+  if (!data) return <div className="page"><div className="empty"><span className="spin" /></div></div>;
+
+  const status = data.month?.status;
+  const exp = data.categories.filter((c) => c.kind === "expense");
+  const inc = data.categories.filter((c) => c.kind === "income");
+  const groups = [...new Set(exp.map((c) => c.grp))];
+  const t = data.totals;
+  const colors = theme.chart;
+  const segs = exp.filter((c) => c.actual > 0).sort((a, b) => b.actual - a.actual);
+  const top = segs.slice(0, 6);
+  const rest = segs.slice(6).reduce((s, c) => s + c.actual, 0);
+  const donut = [...top.map((c, i) => ({ value: c.actual, color: colors[i % colors.length], name: c.name })), ...(rest > 0 ? [{ value: rest, color: "var(--muted)", name: "Other" }] : [])];
+
+  // upcoming bills in the next 10 days (only for current calendar month)
+  const now = new Date();
+  const isCurrent = ym === `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const upcoming = isCurrent ? bills.filter((b) => b.due_day >= now.getDate() && b.due_day - now.getDate() <= 10) : [];
+
+  const banners = (
+    <>
+      {data.review > 0 && (
+        <button className="banner warn" onClick={() => goTo("activity", "review")}>
+          <Icon name="inbox" /><span className="grow">{data.review} transaction{data.review > 1 ? "s need" : " needs"} review</span><Icon name="chevR" size={16} />
+        </button>
+      )}
+      {status === "open" && data.uncategorized > 0 && (
+        <button className="banner" onClick={() => goTo("activity", "uncategorized")}>
+          <Icon name="list" /><span className="grow">{data.uncategorized} uncategorized</span><Icon name="chevR" size={16} />
+        </button>
+      )}
+    </>
+  );
+
+  if (!status) {
+    return (
+      <div className="page">
+        {banners}
+        <div className="card" style={{ textAlign: "center", padding: "34px 20px" }}>
+          <div className="tx-icon" style={{ margin: "0 auto 12px", width: 56, height: 56, borderRadius: 18 }}><Icon name="play" size={24} /></div>
+          <div className="big">Start {name}</div>
+          <p className="muted" style={{ margin: "6px 0 18px" }}>We'll suggest amounts based on what you actually spent in past months. You can adjust anything.</p>
+          <button className="btn" onClick={() => setStarting(true)}>Start {name}</button>
+        </div>
+        {starting && <StartSheet ym={ym} style={user.budget_style} onClose={() => setStarting(false)} onDone={() => { setStarting(false); refresh(); toast(`${name} started`); }} />}
+      </div>
+    );
+  }
+
+  if (status === "closed") return <ClosedView ym={ym} data={data} refresh={refresh} toast={toast} />;
+
+  return (
+    <div className="page">
+      {banners}
+
+      {user.budget_style === "zero" && (
+        t.leftToBudget === 0 ? (
+          <div className="banner good"><Icon name="check" /><span className="grow">Every dollar has a job</span></div>
+        ) : (
+          <div className={"banner" + (t.leftToBudget < 0 ? " warn" : "")}>
+            <Icon name="target" />
+            <span className="grow">{t.leftToBudget > 0 ? <><b className="num">{money(t.leftToBudget)}</b> left to budget</> : <><b className="num">{money(-t.leftToBudget)}</b> over budget — trim a category</>}</span>
+          </div>
+        )
+      )}
+
+      <div className="card">
+        <div className="donut-wrap">
+          <Donut segments={donut} size={150} thickness={18}>
+            <div>
+              <div className="small muted">Left to spend</div>
+              <div className={"num " + (t.leftToSpend < 0 ? "bad" : "")} style={{ fontSize: 22, fontWeight: 800 }}>{money(t.leftToSpend)}</div>
+              <div className="small muted num">of {money(t.expensePlanned)}</div>
+            </div>
+          </Donut>
+          <div className="legend">
+            {donut.length === 0 && <span className="small muted">No spending yet this month.</span>}
+            {donut.map((s, i) => (
+              <div key={i} className="legend-item"><span className="sw" style={{ background: s.color }} /><span className="nm">{s.name}</span><b className="num">{money(s.value)}</b></div>
+            ))}
+          </div>
+        </div>
+        <div className="grid2" style={{ marginTop: 14 }}>
+          <div className="card flat" style={{ padding: 12 }}><div className="small muted">Income</div><div className="num" style={{ fontWeight: 800, fontSize: 18 }}>{money(t.incomeActual)}</div><div className="small muted num">of {money(t.incomePlanned)} planned</div></div>
+          <div className="card flat" style={{ padding: 12 }}><div className="small muted">Spent</div><div className="num" style={{ fontWeight: 800, fontSize: 18 }}>{money(t.expenseActual)}</div><div className="small muted num">of {money(t.expensePlanned)} planned</div></div>
+        </div>
+      </div>
+
+      {upcoming.length > 0 && (
+        <div className="card">
+          <h3><Icon name="bell" size={13} /> Bills coming up</h3>
+          {upcoming.map((b) => (
+            <div key={b.id} className="row" style={{ padding: "6px 0" }}>
+              <span><b>{b.name}</b> <span className="small muted">{b.due_day === now.getDate() ? "today" : `in ${b.due_day - now.getDate()} days`}{b.autopay ? " · autopay" : ""}</span></span>
+              <b className="num">{money(b.amount)}</b>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Group title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} />
+      {groups.map((g) => (
+        <Group key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
+          toggle={() => setOpenGroups({ ...openGroups, [g]: openGroups[g] === false })} onEdit={setEditing} onView={setCatView} />
+      ))}
+
+      <button className="btn ghost" onClick={() => setClosing(true)}><Icon name="lock" size={18} /> Close {name}</button>
+
+      {editing && <EditPlanned ym={ym} cat={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); refresh(); }} />}
+      {closing && <CloseSheet ym={ym} data={data} onClose={() => setClosing(false)} goTo={goTo} onDone={() => { setClosing(false); refresh(); toast(`${name} closed`); }} />}
+      {catView && <CategoryTx ym={ym} cat={catView} onClose={() => setCatView(null)} openTx={openTx} />}
+    </div>
+  );
+}
+
+function Group({ title, items, open, toggle, onEdit, onView, income }) {
+  const planned = items.reduce((s, c) => s + c.planned, 0);
+  const actual = items.reduce((s, c) => s + c.actual, 0);
+  return (
+    <div className="card">
+      <button className="group-head" style={{ width: "100%" }} onClick={toggle}>
+        <span className="row" style={{ gap: 8 }}><span className={"chev" + (open ? " open" : "")}><Icon name="chevR" size={16} /></span><span className="group-title">{title}</span></span>
+        <span className="small muted num">{money(actual)} / {money(planned)}</span>
+      </button>
+      {open && items.map((c) => {
+        const pct = c.planned > 0 ? Math.min(100, (c.actual / c.planned) * 100) : c.actual > 0 ? 100 : 0;
+        const over = !income && c.actual > c.planned;
+        const left = c.planned - c.actual;
+        return (
+          <div className="cat" key={c.id}>
+            <div className="cat-top">
+              <button className="cat-name" style={{ textAlign: "left" }} onClick={() => onView(c)}>{c.name}</button>
+              <button className="amount-btn num" onClick={() => onEdit(c)}>{money(c.planned)}</button>
+            </div>
+            <div className={"bar" + (over ? " over" : "")}><div style={{ width: pct + "%", background: income ? "var(--good)" : undefined }} /></div>
+            <div className="cat-sub num">
+              <span>{income ? "Received" : "Spent"} {money(c.actual)}</span>
+              <span className={over ? "bad" : ""}>{income ? (left > 0 ? `${money(left)} to come` : "Received ✓") : over ? `${money(-left)} over` : `${money(left)} left`}</span>
+            </div>
+          </div>
+        );
+      })}
+      {open && items.length === 0 && <div className="small muted">No categories here yet.</div>}
+    </div>
+  );
+}
+
+function EditPlanned({ ym, cat, onClose, onDone }) {
+  const [v, setV] = useState(String(cat.planned || ""));
+  const [err, setErr] = useState("");
+  async function save() {
+    try { await api("/api/budget", { body: { ym, category_id: cat.id, planned: Number(v) || 0 } }); onDone(); }
+    catch (e) { setErr(e.message); }
+  }
+  return (
+    <Sheet title={cat.name} onClose={onClose}>
+      <div className="stack">
+        <div className="field"><label>Planned this month</label>
+          <input autoFocus inputMode="decimal" value={v} onChange={(e) => setV(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => e.key === "Enter" && save()} /></div>
+        <div className="small muted num">{cat.kind === "income" ? "Received" : "Spent"} so far: {money(cat.actual, true)}</div>
+        {err && <div className="error">{err}</div>}
+        <button className="btn" onClick={save}>Save</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function CategoryTx({ ym, cat, onClose, openTx }) {
+  const [items, setItems] = useState(null);
+  useEffect(() => { api(`/api/transactions?ym=${ym}&category=${cat.id}`).then((r) => setItems(r.items)); }, [ym, cat.id]);
+  return (
+    <Sheet title={cat.name} onClose={onClose}>
+      <div className="card">
+        {!items && <span className="spin" />}
+        {items && items.length === 0 && <div className="empty">No transactions yet.</div>}
+        {items && items.map((t) => (
+          <button key={t.id} className="tx" onClick={() => { onClose(); openTx(t); }}>
+            <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.account_name ? ` · ${t.account_name}` : ""}</div></span>
+            <span className="tx-amt num">{money(t.amount, true)}</span>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+export function StartSheet({ ym, style, onClose, onDone }) {
+  const [items, setItems] = useState(null);
+  const [vals, setVals] = useState({});
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { name } = monthLabel(ym);
+  useEffect(() => {
+    api(`/api/month/suggest?ym=${ym}`).then((r) => {
+      setItems(r.items);
+      setVals(Object.fromEntries(r.items.map((i) => [i.id, String(i.suggested || "")])));
+    }).catch((e) => setErr(e.message));
+  }, [ym]);
+  const sum = (kind) => (items || []).filter((i) => i.kind === kind).reduce((s, i) => s + (Number(vals[i.id]) || 0), 0);
+  const left = sum("income") - sum("expense");
+  async function go() {
+    setBusy(true); setErr("");
+    try { await api("/api/month/start", { body: { ym, amounts: vals } }); onDone(); }
+    catch (e) { setErr(e.message); setBusy(false); }
+  }
+  const groups = items ? [...new Set(items.map((i) => i.grp))] : [];
+  return (
+    <Sheet title={`Start ${name}`} onClose={onClose}>
+      {!items ? <div className="empty"><span className="spin" /></div> : (
+        <div className="stack">
+          <div className="banner"><Icon name="sparkle" /><span className="grow">Suggested from your past spending. Adjust anything.</span></div>
+          {groups.map((g) => (
+            <div key={g} className="card">
+              <h3>{g}</h3>
+              {items.filter((i) => i.grp === g).map((i) => (
+                <div key={i.id} className="row" style={{ padding: "6px 0" }}>
+                  <span style={{ flex: 1 }}><b style={{ fontWeight: 600 }}>{i.name}</b><div className="small muted">{i.basis}</div></span>
+                  <input style={{ width: 110, textAlign: "right" }} inputMode="decimal" value={vals[i.id] ?? ""}
+                    onChange={(e) => setVals({ ...vals, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} placeholder="0" />
+                </div>
+              ))}
+            </div>
+          ))}
+          {style === "zero" && (
+            <div className={"banner" + (left === 0 ? " good" : left < 0 ? " warn" : "")}>
+              <span className="grow num">{left === 0 ? "Every dollar has a job" : left > 0 ? `${money(left)} left to budget` : `${money(-left)} over your income`}</span>
+            </div>
+          )}
+          {err && <div className="error">{err}</div>}
+          <button className="btn" onClick={go} disabled={busy}>{busy ? <span className="spin" /> : `Start ${name}`}</button>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+function CloseSheet({ ym, data, onClose, onDone, goTo }) {
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { name } = monthLabel(ym);
+  const t = data.totals;
+  async function go() {
+    setBusy(true); setErr("");
+    try { await api("/api/month/close", { body: { ym } }); onDone(); }
+    catch (e) { setErr(e.message); setBusy(false); }
+  }
+  return (
+    <Sheet title={`Close ${name}`} onClose={onClose}>
+      <div className="stack">
+        {data.uncategorized > 0 ? (
+          <>
+            <div className="banner warn"><Icon name="list" /><span className="grow">{data.uncategorized} transaction{data.uncategorized > 1 ? "s are" : " is"} not categorized yet. Every transaction needs a category before closing.</span></div>
+            <button className="btn" onClick={() => { onClose(); goTo("activity", "uncategorized"); }}>Categorize now</button>
+          </>
+        ) : (
+          <>
+            <div className="card">
+              <h3>Summary</h3>
+              <SummaryTable categories={data.categories} />
+              <div className="row" style={{ marginTop: 12 }}><b>Net for the month</b><b className={"num " + (t.incomeActual - t.expenseActual >= 0 ? "good" : "bad")}>{money(t.incomeActual - t.expenseActual)}</b></div>
+            </div>
+            <p className="small muted">Closing locks {name}. Late transactions will wait in Review. You can reopen it if you need to.</p>
+            {err && <div className="error">{err}</div>}
+            <button className="btn" onClick={go} disabled={busy}>{busy ? <span className="spin" /> : <><Icon name="lock" size={18} /> Close & lock {name}</>}</button>
+          </>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+export function SummaryTable({ categories }) {
+  const inc = categories.filter((c) => c.kind === "income");
+  const exp = categories.filter((c) => c.kind === "expense" && (c.planned || c.actual));
+  const row = (c) => {
+    const diff = c.kind === "income" ? c.actual - c.planned : c.planned - c.actual;
+    return <tr key={c.id}><td>{c.name}</td><td className="num">{money(c.planned)}</td><td className="num">{money(c.actual)}</td><td className={"num " + (diff < 0 ? "bad" : "good")}>{diff >= 0 ? "+" : ""}{money(diff)}</td></tr>;
+  };
+  return (
+    <table className="sum">
+      <thead><tr><th>Category</th><th>Planned</th><th>Actual</th><th>Diff</th></tr></thead>
+      <tbody>
+        {inc.map(row)}
+        <tr><td colSpan={4} style={{ fontWeight: 800, textAlign: "left", paddingTop: 14 }}>Expenses</td></tr>
+        {exp.map(row)}
+      </tbody>
+    </table>
+  );
+}
+
+function ClosedView({ ym, data, refresh, toast }) {
+  const { name } = monthLabel(ym);
+  const t = data.month.summary?.totals || data.totals;
+  const cats = data.month.summary?.categories || data.categories;
+  const [busy, setBusy] = useState(false);
+  async function reopen() {
+    if (!confirm(`Reopen ${name}? You'll be able to make changes again.`)) return;
+    setBusy(true);
+    try { await api("/api/month/reopen", { body: { ym } }); refresh(); toast(`${name} reopened`); } catch (e) { toast(e.message); }
+    setBusy(false);
+  }
+  const net = t.incomeActual - t.expenseActual;
+  return (
+    <div className="page">
+      <div className="card" style={{ textAlign: "center" }}>
+        <div className="pill closed" style={{ marginBottom: 10 }}><Icon name="lock" size={12} /> Closed {data.month.closed_at ? fmtDate(data.month.closed_at) : ""}</div>
+        <div className="small muted">Net for {name}</div>
+        <div className={"big num " + (net >= 0 ? "good" : "bad")}>{money(net)}</div>
+        <div className="grid2" style={{ marginTop: 14 }}>
+          <div><div className="small muted">Income</div><b className="num">{money(t.incomeActual)}</b></div>
+          <div><div className="small muted">Spent</div><b className="num">{money(t.expenseActual)}</b></div>
+        </div>
+      </div>
+      <div className="card"><h3>Planned vs actual</h3><SummaryTable categories={cats} /></div>
+      <button className="btn ghost" onClick={reopen} disabled={busy}><Icon name="unlock" size={18} /> Reopen {name}</button>
+    </div>
+  );
+}
