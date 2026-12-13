@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { api, Icon, monthLabel, shiftYm, todayYm, Toast } from "./ui";
+import { api, Icon, monthLabel, shiftYm, todayYm, budgetYm, monthRange, Toast } from "./ui";
+import { TABS, tabLabel, isHidden } from "@/lib/prefs";
 import { THEMES } from "@/lib/themes";
 import Auth from "./Auth";
 import Onboarding from "./Onboarding";
@@ -42,7 +43,12 @@ export default function App() {
   const loadMe = useCallback(async () => {
     const r = await api("/api/me").catch(() => ({ user: null }));
     setMe(r);
-    if (r.user) setThemeKey(r.user.theme);
+    if (r.user) {
+      setThemeKey(r.user.theme);
+      const z = { large: 1.12, xl: 1.25 }[r.user.prefs?.textSize] || 1;
+      try { document.body.style.zoom = z; } catch {}
+      if (!window.__ppYmSet) { window.__ppYmSet = true; setYm(budgetYm(r.user.month_start || 1)); }
+    }
     return r;
   }, []);
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
@@ -84,7 +90,11 @@ export default function App() {
   const status = data?.ym === ym ? (data.month ? data.month.status : null) : undefined;
   const goTo = (t, sub) => { setTab(t); if (t === "activity" && sub) setActFilter(sub); if (t === "plan" && sub) setPlanTab(sub); window.scrollTo(0, 0); };
   const showMonth = tab === "budget" || tab === "activity";
-  const TITLES = { plan: "Plan", reports: "Reports", settings: "Settings" };
+  const prefs = user.prefs || {};
+  const start = user.month_start || 1;
+  const nowYm = budgetYm(start);
+  const visibleTabs = TABS.filter(([k]) => !isHidden(prefs, "hideTabs", k));
+  const TITLES = { plan: tabLabel(prefs, "plan"), reports: tabLabel(prefs, "reports"), settings: tabLabel(prefs, "settings") };
 
   return (
     <div className="app">
@@ -102,10 +112,10 @@ export default function App() {
         </div>
         {showMonth ? (
           <div className="month-row">
-            <div className="month-name">{name}<small>{year}</small></div>
+            <div className="month-name">{name}<small>{monthRange(ym, start) || year}</small></div>
             <div className="arrows">
               <button className="icon-btn" onClick={() => setYm(shiftYm(ym, -1))} aria-label="Previous month"><Icon name="chevL" /></button>
-              {ym !== todayYm() && <button className="icon-btn" style={{ width: "auto", padding: "0 10px", fontSize: 12, fontWeight: 700 }} onClick={() => setYm(todayYm())}>Today</button>}
+              {ym !== nowYm && <button className="icon-btn" style={{ width: "auto", padding: "0 10px", fontSize: 12, fontWeight: 700 }} onClick={() => setYm(nowYm)}>Today</button>}
               <button className="icon-btn" onClick={() => setYm(shiftYm(ym, 1))} aria-label="Next month"><Icon name="chevR" /></button>
             </div>
           </div>
@@ -116,7 +126,7 @@ export default function App() {
 
       {tab === "budget" && <Budget openHistory={() => setAdd("history")} openStatement={() => setAdd("photo")} ym={ym} data={data?.ym === ym ? data : null} user={user} theme={theme} refresh={refresh} toast={toast} goTo={goTo} openTx={setTx} />}
       {tab === "activity" && <Activity ym={ym} filter={actFilter} setFilter={setActFilter} categories={cats} latestOpen={data?.latestOpen} refresh={refresh} openTx={setTx} version={version} toast={toast} />}
-      {tab === "plan" && <Plans tab={planTab} setTab={setPlanTab} categories={cats} toast={toast} version={version} refresh={refresh} />}
+      {tab === "plan" && <Plans prefs={prefs} tab={planTab} setTab={setPlanTab} categories={cats} toast={toast} version={version} refresh={refresh} />}
       {tab === "reports" && <Reports ym={ym} theme={theme} />}
       {tab === "settings" && <Settings user={user} members={me.members} refreshMe={loadMe} setTheme={setThemeKey} toast={toast} openBank={() => setAdd("bank")} bankVersion={version} categories={cats} refresh={refresh} />}
 
@@ -124,13 +134,13 @@ export default function App() {
 
       <nav className="nav">
         <div className="nav-inner">
-          {[["budget", "home", "Budget"], ["activity", "list", "Activity"], ["plan", "target", "Plan"], ["reports", "chart", "Reports"], ["settings", "gear", "Settings"]].map(([k, ic, label]) => (
-            <button key={k} className={tab === k ? "on" : ""} onClick={() => goTo(k)}><Icon name={ic} size={22} />{label}</button>
+          {visibleTabs.map(([k]) => (
+            <button key={k} className={tab === k ? "on" : ""} onClick={() => goTo(k)}><Icon name={{ budget: "home", activity: "list", plan: "target", reports: "chart", settings: "gear" }[k]} size={22} />{tabLabel(prefs, k)}</button>
           ))}
         </div>
       </nav>
 
-      {chat && <Chat ym={ym} user={user} onClose={() => setChat(false)} onChanged={(th) => { if (th) setThemeKey(th); refresh(); }} />}
+      {chat && <Chat ym={ym} user={user} onClose={() => setChat(false)} onChanged={(th, pc) => { if (th) setThemeKey(th); if (pc) loadMe(); refresh(); }} />}
       {add && <AddSheet ym={ym} categories={cats} initial={add === "menu" ? null : add === "history" ? "photo" : add} history={add === "history"} aiOn={user.has_ai} bankInfo={{ ready: me.bankReady }}
         onClose={() => setAdd(null)} onDone={() => { setAdd(null); refresh(); }} toast={toast} />}
       {tx && <TxSheet tx={tx} categories={cats} onClose={() => setTx(null)} onDone={() => { setTx(null); refresh(); }} toast={toast} />}

@@ -27,7 +27,7 @@ export default function Chat({ ym, user, onClose, onChanged }) {
       const r = await api("/api/chat", { body: { text: m, ym } });
       setMsgs((x) => [...x, { role: "app", text: r.reply }]);
       if (voice) speak(r.reply);
-      onChanged(r.themeChanged);
+      onChanged(r.themeChanged, r.prefsChanged);
     } catch (e) {
       setMsgs((x) => [...x, { role: "app", text: e.message }]);
     }

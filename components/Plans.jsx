@@ -3,11 +3,14 @@ import { useEffect, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, todayIso } from "./ui";
 import { CatSelect } from "./Categories";
 
-export default function Plans({ tab, setTab, categories, toast, version, refresh }) {
+export default function Plans({ prefs, tab, setTab, categories, toast, version, refresh }) {
+  const parts = ["goals", "bills", "debts", "cash"].filter((t) => !(prefs?.hidePlan || []).includes(t));
+  if (parts.length && !parts.includes(tab)) setTimeout(() => setTab(parts[0]), 0);
   return (
     <div className="page">
       <div className="seg">
-        {["goals", "bills", "debts", "cash"].map((t) => (
+        {parts.length === 0 && <span className="small muted" style={{ padding: 8 }}>All Plan sections are hidden. Turn them on in Settings → Customize.</span>}
+        {parts.map((t) => (
           <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
         ))}
       </div>

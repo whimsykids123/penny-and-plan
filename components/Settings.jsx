@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { api, money, Icon, fmtDate } from "./ui";
 import { THEMES } from "@/lib/themes";
 import { CategoryEditor, GroupEditor, MainCategoryEditor } from "./Categories";
+import Customize from "./Customize";
+import RequestSheet from "./Request";
 
 export default function Settings({ user, members, refreshMe, setTheme, toast, openBank, bankVersion, categories, refresh }) {
   const [accounts, setAccounts] = useState(null);
@@ -12,6 +14,7 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
   const [catEdit, setCatEdit] = useState(null);
   const [groupEdit, setGroupEdit] = useState(null);
   const [mainAdd, setMainAdd] = useState(false);
+  const [request, setRequest] = useState(false);
 
   const loadBank = () => api("/api/bank").then((r) => setAccounts(r.accounts)).catch(() => setAccounts([]));
   useEffect(() => { loadBank(); }, [bankVersion]);
@@ -41,6 +44,11 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
 
   return (
     <div className="page">
+      <button className="option" onClick={() => setRequest(true)}>
+        <span className="oi"><Icon name="chat" /></span>
+        <span><b>Send a request</b><span className="small muted">Ask for a feature, report a problem, or ask a question — by text or email.</span></span>
+      </button>
+      {request && <RequestSheet user={user} onClose={() => setRequest(false)} />}
       <div className="card">
         <h3>Color theme</h3>
         <div className="swatches">
@@ -53,6 +61,7 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
         </div>
       </div>
 
+      <Customize user={user} refreshMe={refreshMe} toast={toast} />
       <div className="card stack">
         <h3>Budget style</h3>
         <div className="seg">

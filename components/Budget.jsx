@@ -81,7 +81,7 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
     <div className="page">
       {banners}
 
-      {user.budget_style === "zero" && (
+      {user.budget_style === "zero" && !(user.prefs?.hideHome || []).includes("banner") && (
         t.leftToBudget === 0 ? (
           <div className="banner good"><Icon name="check" /><span className="grow">Every dollar has a job</span></div>
         ) : (
@@ -92,7 +92,7 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
         )
       )}
 
-      <div className="card">
+      {!(user.prefs?.hideHome || []).includes("chart") && <div className="card">
         <div className="donut-wrap">
           <Donut segments={donut} size={150} thickness={18}>
             <div>
@@ -112,9 +112,9 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
           <div className="card flat" style={{ padding: 12 }}><div className="small muted">Income</div><div className="num" style={{ fontWeight: 800, fontSize: 18 }}>{money(t.incomeActual)}</div><div className="small muted num">of {money(t.incomePlanned)} planned</div></div>
           <div className="card flat" style={{ padding: 12 }}><div className="small muted">Spent</div><div className="num" style={{ fontWeight: 800, fontSize: 18 }}>{money(t.expenseActual)}</div><div className="small muted num">of {money(t.expensePlanned)} planned</div></div>
         </div>
-      </div>
+      </div>}
 
-      {upcoming.length > 0 && (
+      {upcoming.length > 0 && !(user.prefs?.hideHome || []).includes("bills") && (
         <div className="card">
           <h3><Icon name="bell" size={13} /> Bills coming up</h3>
           {upcoming.map((b) => (

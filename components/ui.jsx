@@ -22,6 +22,14 @@ export const MONTHS = ["January","February","March","April","May","June","July",
 export const monthLabel = (ym) => { const [y, m] = ym.split("-"); return { name: MONTHS[Number(m) - 1], year: y }; };
 export const shiftYm = (ym, n) => { let [y, m] = ym.split("-").map(Number); m += n; while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } return `${y}-${String(m).padStart(2, "0")}`; };
 export const todayYm = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+export const budgetYm = (start = 1) => { const d = new Date(); const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; return start > 1 && d.getDate() < start ? shiftYm(ym, -1) : ym; };
+export const monthRange = (ym, start = 1) => {
+  if (!start || start <= 1) return "";
+  const [y, m] = ym.split("-").map(Number);
+  const a = new Date(y, m - 1, start), b = new Date(y, m, start - 1);
+  const f = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${f(a)} – ${f(b)}`;
+};
 export const todayIso = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 export const fmtDate = (d) => new Date(String(d).slice(0, 10) + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 

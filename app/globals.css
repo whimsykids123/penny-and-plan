@@ -51,7 +51,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .big { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
 .good { color: var(--good); } .bad { color: var(--bad); }
 
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 18px; border-radius: 14px; font-weight: 700; background: var(--primary); color: var(--surface); width: 100%; }
+.btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 18px; border-radius: 14px; font-weight: 700; background: var(--primary); color: var(--surface); width: 100%; }
 .btn.secondary { background: var(--primary-soft); color: var(--primary); }
 .btn.ghost { background: transparent; color: var(--primary); border: 1px solid var(--line); }
 .btn.danger { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
