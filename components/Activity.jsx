@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, monthLabel } from "./ui";
+import { CatOptions as CatOpts, CatSelect } from "./Categories";
 
 export default function Activity({ ym, filter, setFilter, categories, latestOpen, refresh, openTx, version, toast }) {
   const [items, setItems] = useState(null);
@@ -44,10 +45,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
             <div key={t.id} className="tx" style={{ flexWrap: "wrap" }}>
               <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.account_name ? ` · ${t.account_name}` : ""}</div></span>
               <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
-              <select style={{ marginTop: 8 }} value="" onChange={(e) => quickCat(t, e.target.value)}>
-                <option value="">Choose category…</option>
-                <CatOptions categories={categories} />
-              </select>
+              <CatSelect style={{ marginTop: 8 }} value="" onChange={(v) => v && quickCat(t, v)} categories={categories} />
             </div>
           ) : (
             <button key={t.id} className="tx" onClick={() => openTx(t)}>
@@ -106,12 +104,7 @@ function Grouped({ items, categories, openTx }) {
   });
 }
 
-export function CatOptions({ categories }) {
-  const groups = [...new Set(categories.map((c) => c.grp))];
-  return groups.map((g) => (
-    <optgroup key={g} label={g}>{categories.filter((c) => c.grp === g).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>
-  ));
-}
+export const CatOptions = CatOpts;
 
 function ReviewRow({ t, latestOpen, categories, refresh, toast }) {
   const own = t.ym;
@@ -136,7 +129,7 @@ function ReviewRow({ t, latestOpen, categories, refresh, toast }) {
         <select value={target} onChange={(e) => setTarget(e.target.value)}>
           {opts.map((o) => <option key={o} value={o}>{monthLabel(o).name} {monthLabel(o).year}{o === own ? " (reopen first)" : ""}</option>)}
         </select>
-        <select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Category…</option><CatOptions categories={categories} /></select>
+        <CatSelect value={cat} onChange={setCat} categories={categories} empty="Category…" />
       </div>
       <div className="grid2">
         <button className="btn sm danger" style={{ width: "100%" }} onClick={del}>Delete</button>
@@ -172,7 +165,7 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
           <div className="field"><label>Amount</label><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} /></div>
           <div className="field"><label>Type</label><select value={dir} onChange={(e) => setDir(e.target.value)}><option value="out">Money out</option><option value="in">Money in</option></select></div>
         </div>
-        <div className="field"><label>Category</label><select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Uncategorized</option><CatOptions categories={categories} /></select></div>
+        <div className="field"><label>Category</label><CatSelect value={cat} onChange={setCat} categories={categories} empty="Uncategorized" /></div>
         <div className="field"><label>Note</label><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to remember about this" /></div>
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save}>Save</button>

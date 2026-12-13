@@ -48,6 +48,11 @@ export default function App() {
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => { loadMe(); }, [loadMe]);
+  useEffect(() => {
+    const h = () => { api("/api/categories").then((r) => setCats(r.items)).catch(() => {}); setVersion((v) => v + 1); };
+    window.addEventListener("pp:cats", h);
+    return () => window.removeEventListener("pp:cats", h);
+  }, []);
   useEffect(() => { applyTheme(themeKey); }, [themeKey]);
 
   useEffect(() => {
@@ -109,7 +114,7 @@ export default function App() {
         )}
       </header>
 
-      {tab === "budget" && <Budget openHistory={() => setAdd("history")} ym={ym} data={data?.ym === ym ? data : null} user={user} theme={theme} refresh={refresh} toast={toast} goTo={goTo} openTx={setTx} />}
+      {tab === "budget" && <Budget openHistory={() => setAdd("history")} openStatement={() => setAdd("photo")} ym={ym} data={data?.ym === ym ? data : null} user={user} theme={theme} refresh={refresh} toast={toast} goTo={goTo} openTx={setTx} />}
       {tab === "activity" && <Activity ym={ym} filter={actFilter} setFilter={setActFilter} categories={cats} latestOpen={data?.latestOpen} refresh={refresh} openTx={setTx} version={version} toast={toast} />}
       {tab === "plan" && <Plans tab={planTab} setTab={setPlanTab} categories={cats} toast={toast} version={version} refresh={refresh} />}
       {tab === "reports" && <Reports ym={ym} theme={theme} />}

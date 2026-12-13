@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, Icon, Sheet, todayIso, money } from "./ui";
-import { CatOptions } from "./Activity";
+import { CatSelect } from "./Categories";
 import Mic from "./Mic";
 import { applyClarify, findCategory, CLARIFY_EXAMPLES } from "@/lib/clarify";
 
@@ -43,7 +43,7 @@ function Manual({ categories, onDone, toast }) {
         <div className="field"><label>Amount</label><input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} placeholder="0.00" /></div>
         <div className="field"><label>Date</label><input type="date" value={f.date} onChange={set("date")} /></div>
       </div>
-      <div className="field"><label>Category</label><select value={f.category_id} onChange={set("category_id")}><option value="">Guess for me</option><CatOptions categories={categories} /></select></div>
+      <div className="field"><label>Category</label><CatSelect value={f.category_id} onChange={(v) => setF({ ...f, category_id: v })} categories={categories} empty="Guess for me" /></div>
       <label className="row" style={{ justifyContent: "flex-start", gap: 10 }}><input type="checkbox" checked={f.cash} onChange={set("cash")} style={{ width: 20, height: 20 }} /> Paid / received in cash</label>
       {err && <div className="error">{err}</div>}
       <button className="btn" onClick={save}>Add transaction</button>
@@ -110,10 +110,31 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
+  const [draft, setDraft] = useState(null);      // a saved, unfinished statement
+  const [saveState, setSaveState] = useState(""); // "", "saving", "saved"
+  const timer = useRef(null);
+  const loaded = useRef(false);
+
+  // look for an unfinished statement when this opens
+  useEffect(() => {
+    api("/api/draft").then((r) => { if (r.draft) setDraft(r.draft); }).catch(() => {}).finally(() => { loaded.current = true; });
+  }, []);
+  // save every change automatically (half a second after you stop)
+  useEffect(() => {
+    if (!loaded.current || rows === null) return;
+    clearTimeout(timer.current);
+    setSaveState("saving");
+    timer.current = setTimeout(() => {
+      api("/api/draft", { method: "PUT", body: { rows, history: !!history } })
+        .then(() => setSaveState("saved")).catch(() => setSaveState(""));
+    }, 500);
+    return () => clearTimeout(timer.current);
+  }, [rows]);
 
   async function read(files) {
     if (!files?.length) return;
-    setErr(""); setRows(null);
+    const base = draft ? draft.rows : null;
+    setErr(""); setDraft(null);
     try {
       setProgress("Loading reader…");
       let all = [], worker = null;
@@ -133,7 +154,7 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
         all = all.concat(parseStatement(data.text, ym));
       }
       if (worker) await worker.terminate();
-      setRows(all);
+      setRows((prev) => [...(prev || base || []), ...all]);
       setProgress("");
       if (!all.length) setErr("We couldn't find transaction lines. Try a clearer, straight-on photo with good light.");
     } catch (e) { setErr(e.message); setProgress(""); }
@@ -148,6 +169,9 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
     setSaving(true);
     try {
       const r = await api("/api/transactions", { body: { items } });
+      clearTimeout(timer.current);
+      await api("/api/draft", { method: "DELETE" }).catch(() => {});
+      setSaveState("");
       toast(`Added ${r.added} transaction${r.added === 1 ? "" : "s"}${r.review ? ` (${r.review} in Review)` : ""}`);
       if (history) { setRows(null); setSaving(false); setSavedCount((c) => c + r.added); return; }
       onDone();
@@ -167,6 +191,19 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
             <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => read([...e.target.files])} />
           </label>
         </>
+      )}
+      {draft && !rows && !progress && (
+        <div className="card stack" style={{ padding: 14 }}>
+          <b>Pick up where you left off?</b>
+          <span className="small muted">You have an unfinished statement with {draft.rows.length} lines, saved {new Date(draft.updated_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</span>
+          <div className="grid2">
+            <button className="btn ghost" onClick={async () => { if (!confirm("Throw away the unfinished statement?")) return; await api("/api/draft", { method: "DELETE" }).catch(() => {}); setDraft(null); }}>Start over</button>
+            <button className="btn" onClick={() => { setRows(draft.rows); setDraft(null); }}>Continue</button>
+          </div>
+        </div>
+      )}
+      {rows && rows.length > 0 && saveState && (
+        <div className="small muted" style={{ textAlign: "right" }}>{saveState === "saving" ? "Saving…" : "✓ All changes saved — you can leave and come back"}</div>
       )}
       {history && savedCount > 0 && !rows && !progress && (
         <>
@@ -193,7 +230,7 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
               </div>
               <div className="grid2">
                 <select value={r.dir} onChange={(e) => upd(i, "dir", e.target.value)}><option value="out">Money out</option><option value="in">Money in</option></select>
-                <select value={r.category_id} onChange={(e) => upd(i, "category_id", e.target.value)}><option value="">Guess for me</option><CatOptions categories={categories} /></select>
+                <CatSelect value={r.category_id} onChange={(v) => upd(i, "category_id", v)} categories={categories} empty="Guess for me" />
               </div>
               {r.noteOpen || r.note ? (
                 <input placeholder="Note (e.g. birthday gift for Sam)" value={r.note || ""} onChange={(e) => upd(i, "note", e.target.value)} />

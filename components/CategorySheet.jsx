@@ -4,7 +4,7 @@ import { api, money, fmtDate, Icon, Sheet, todayIso } from "./ui";
 import { DAYS, FREQS, occurrences, describe, matchExpected, ord } from "@/lib/schedule";
 
 // Tap a budget line: schedule (how often / which day), expected dates, and every transaction with its date
-export default function CategorySheet({ ym, cat, status, onClose, openTx, refresh, toast }) {
+export default function CategorySheet({ ym, cat, status, onClose, openTx, refresh, toast, onEdit }) {
   const [items, setItems] = useState(null);
   const [sched, setSched] = useState(cat.sched || null);
   const [editing, setEditing] = useState(false);
@@ -28,7 +28,7 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
   }
 
   return (
-    <Sheet title={cat.name} onClose={onClose}>
+    <Sheet title={cat.name} onClose={onClose} right={onEdit ? <button className="btn sm ghost" onClick={() => onEdit(cat)}><Icon name="pen" size={14} /> Edit</button> : null}>
       <div className="stack">
         <div className="grid2">
           <div className="card flat" style={{ padding: 12 }}><div className="small muted">Planned</div><b className="num" style={{ fontSize: 18 }}>{money(planned)}</b></div>

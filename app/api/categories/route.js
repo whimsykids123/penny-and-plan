@@ -17,9 +17,16 @@ export const POST = handle(async (req) => {
 });
 export const PATCH = handle(async (req) => {
   const user = await requireUser();
-  const { id, name, grp, archived, sched, ym } = await req.json();
-  await q(`UPDATE categories SET name=COALESCE($1,name), grp=COALESCE($2,grp), archived=COALESCE($3,archived) WHERE id=$4 AND household_id=$5`,
-    [name ?? null, grp ?? null, archived ?? null, id, user.household_id]);
+  const { id, name, grp, archived, sched, ym, kind, renameGroup } = await req.json();
+  if (renameGroup) {
+    if (!renameGroup.to?.trim()) throw new HttpError(400, "Group name is required");
+    await q(`UPDATE categories SET grp=$1 WHERE household_id=$2 AND grp=$3`, [renameGroup.to.trim(), user.household_id, renameGroup.from]);
+    return { ok: true };
+  }
+  if (name !== undefined && !String(name).trim()) throw new HttpError(400, "Name is required");
+  await q(`UPDATE categories SET name=COALESCE($1,name), grp=COALESCE($2,grp), archived=COALESCE($3,archived),
+      kind=COALESCE($6,kind) WHERE id=$4 AND household_id=$5`,
+    [name ?? null, grp ?? null, archived ?? null, id, user.household_id, kind === "income" || kind === "expense" ? kind : null]);
   let planned = null;
   if (sched !== undefined) {
     const clean = sched && sched.freq ? {

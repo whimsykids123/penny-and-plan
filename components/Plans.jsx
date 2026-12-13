@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, todayIso } from "./ui";
-import { CatOptions } from "./Activity";
+import { CatSelect } from "./Categories";
 
 export default function Plans({ tab, setTab, categories, toast, version, refresh }) {
   return (
@@ -184,9 +184,9 @@ function CashForm({ dir, categories, onClose, onDone }) {
           <div className="field"><label>Amount</label><input inputMode="decimal" autoFocus value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} /></div>
           <div className="field"><label>Date</label><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></div>
         </div>
-        {dir === "out" && <div className="field"><label>Category</label><select value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}><option value="">Choose…</option><CatOptions categories={categories} /></select></div>}
+        {dir === "out" && <div className="field"><label>Category</label><CatSelect value={f.category_id} onChange={(v) => setF({ ...f, category_id: v })} categories={categories} empty="Choose…" /></div>}
         {dir === "in" && <p className="small muted" style={{ margin: 0 }}>Cash taken from your bank (ATM) isn't new income — leave the category empty, or pick an income category if this is money you earned.</p>}
-        {dir === "in" && <div className="field"><label>Category (optional)</label><select value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}><option value="">None</option><CatOptions categories={categories.filter((c) => c.kind === "income")} /></select></div>}
+        {dir === "in" && <div className="field"><label>Category (optional)</label><CatSelect value={f.category_id} onChange={(v) => setF({ ...f, category_id: v })} categories={categories} filter={(c) => c.kind === "income"} empty="None" /></div>}
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save} disabled={!f.amount}>Save</button>
       </div>

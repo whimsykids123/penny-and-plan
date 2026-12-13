@@ -2,12 +2,16 @@
 import { useEffect, useState } from "react";
 import { api, money, Icon, fmtDate } from "./ui";
 import { THEMES } from "@/lib/themes";
+import { CategoryEditor, GroupEditor, MainCategoryEditor } from "./Categories";
 
 export default function Settings({ user, members, refreshMe, setTheme, toast, openBank, bankVersion, categories, refresh }) {
   const [accounts, setAccounts] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [aiKey, setAiKey] = useState("");
   const [newCat, setNewCat] = useState({ name: "", grp: "", kind: "expense" });
+  const [catEdit, setCatEdit] = useState(null);
+  const [groupEdit, setGroupEdit] = useState(null);
+  const [mainAdd, setMainAdd] = useState(false);
 
   const loadBank = () => api("/api/bank").then((r) => setAccounts(r.accounts)).catch(() => setAccounts([]));
   useEffect(() => { loadBank(); }, [bankVersion]);
@@ -80,11 +84,11 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
         <h3>Categories</h3>
         {groups.map((g) => (
           <div key={g}>
-            <div className="small muted" style={{ fontWeight: 700, margin: "6px 0" }}>{g}</div>
+            <div className="row" style={{ margin: "6px 0" }}><span className="small muted" style={{ fontWeight: 700 }}>{g}</span><span className="row" style={{ gap: 12 }}><button className="small link" onClick={() => setCatEdit({ group: g })}>＋ Add</button><button className="small link" onClick={() => setGroupEdit(g)}>Rename</button></span></div>
             {categories.filter((c) => c.grp === g).map((c) => (
               <div key={c.id} className="row" style={{ padding: "6px 0" }}>
                 <span>{c.name}</span>
-                <span className="row" style={{ gap: 12 }}><button className="small link" onClick={() => renameCat(c)}>Rename</button><button className="small link" style={{ color: "var(--bad)" }} onClick={() => removeCat(c)}>Remove</button></span>
+                <span className="row" style={{ gap: 12 }}><button className="small link" onClick={() => setCatEdit({ cat: c })}>Edit</button><button className="small link" style={{ color: "var(--bad)" }} onClick={() => removeCat(c)}>Remove</button></span>
               </div>
             ))}
           </div>
@@ -95,6 +99,10 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
           <datalist id="grp-opts">{groups.map((g) => <option key={g} value={g} />)}</datalist>
         </div>
         <button className="btn sm secondary" style={{ width: "100%" }} onClick={addCat}><Icon name="plus" size={16} /> Add category</button>
+        <button className="btn sm ghost" style={{ width: "100%" }} onClick={() => setMainAdd(true)}><Icon name="plus" size={16} /> Add main category</button>
+        {catEdit && <CategoryEditor cat={catEdit.cat} defaultGroup={catEdit.group} categories={categories} onClose={() => setCatEdit(null)} onSaved={() => { setCatEdit(null); refresh(); toast("Saved"); }} />}
+        {groupEdit && <GroupEditor group={groupEdit} onClose={() => setGroupEdit(null)} onSaved={() => { setGroupEdit(null); refresh(); toast("Main category renamed"); }} />}
+        {mainAdd && <MainCategoryEditor onClose={() => setMainAdd(false)} onSaved={() => { setMainAdd(false); refresh(); toast("Main category added"); }} />}
       </div>
 
       <div className="card stack">

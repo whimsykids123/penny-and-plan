@@ -2,18 +2,24 @@
 import { useEffect, useState } from "react";
 import { api, money, monthLabel, Icon, Sheet, Donut, fmtDate } from "./ui";
 import CategorySheet from "./CategorySheet";
+import { CategoryEditor, GroupEditor, MainCategoryEditor } from "./Categories";
 import { describe, occurrences } from "@/lib/schedule";
 
-export default function Budget({ openHistory, ym, data, user, theme, refresh, toast, goTo, openTx }) {
+export default function Budget({ openHistory, openStatement, ym, data, user, theme, refresh, toast, goTo, openTx }) {
   const [openGroups, setOpenGroups] = useState({});
   const [editing, setEditing] = useState(null);
   const [starting, setStarting] = useState(false);
   const [closing, setClosing] = useState(false);
   const [catView, setCatView] = useState(null);
   const [bills, setBills] = useState([]);
+  const [catEdit, setCatEdit] = useState(null); // {cat?, group?}
+  const [groupEdit, setGroupEdit] = useState(null);
+  const [mainAdd, setMainAdd] = useState(false);
   const { name } = monthLabel(ym);
 
   useEffect(() => { api("/api/items/bills").then((r) => setBills(r.items)).catch(() => {}); }, [ym, data]);
+  const [draftLines, setDraftLines] = useState(0);
+  useEffect(() => { api("/api/draft").then((r) => setDraftLines(r.draft ? r.draft.rows.length : 0)).catch(() => {}); }, [data]);
 
   if (!data) return <div className="page"><div className="empty"><span className="spin" /></div></div>;
 
@@ -35,6 +41,11 @@ export default function Budget({ openHistory, ym, data, user, theme, refresh, to
 
   const banners = (
     <>
+      {draftLines > 0 && (
+        <button className="banner warn" onClick={openStatement}>
+          <Icon name="inbox" /><span className="grow">Unfinished statement ({draftLines} lines) — tap to continue</span><Icon name="chevR" size={16} />
+        </button>
+      )}
       {data.review > 0 && (
         <button className="banner warn" onClick={() => goTo("activity", "review")}>
           <Icon name="inbox" /><span className="grow">{data.review} transaction{data.review > 1 ? "s need" : " needs"} review</span><Icon name="chevR" size={16} />
@@ -115,22 +126,26 @@ export default function Budget({ openHistory, ym, data, user, theme, refresh, to
         </div>
       )}
 
-      <Group ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} />
+      <Group onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} />
       {groups.map((g) => (
-        <Group ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
+        <Group onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
           toggle={() => setOpenGroups({ ...openGroups, [g]: openGroups[g] === false })} onEdit={setEditing} onView={setCatView} />
       ))}
 
+      <button className="btn secondary" onClick={() => setMainAdd(true)}><Icon name="plus" size={18} /> Add main category</button>
       <button className="btn ghost" onClick={() => setClosing(true)}><Icon name="lock" size={18} /> Close {name}</button>
+      {catEdit && <CategoryEditor cat={catEdit.cat} defaultGroup={catEdit.group} categories={data.categories} onClose={() => setCatEdit(null)} onSaved={() => { setCatEdit(null); refresh(); toast("Saved"); }} />}
+      {groupEdit && <GroupEditor group={groupEdit} onClose={() => setGroupEdit(null)} onSaved={() => { setGroupEdit(null); refresh(); toast("Main category renamed"); }} />}
+      {mainAdd && <MainCategoryEditor onClose={() => setMainAdd(false)} onSaved={() => { setMainAdd(false); refresh(); toast("Main category added"); }} />}
 
       {editing && <EditPlanned ym={ym} cat={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); refresh(); }} />}
       {closing && <CloseSheet ym={ym} data={data} onClose={() => setClosing(false)} goTo={goTo} onDone={() => { setClosing(false); refresh(); toast(`${name} closed`); }} />}
-      {catView && <CategorySheet ym={ym} cat={catView} onClose={() => setCatView(null)} openTx={openTx} refresh={refresh} toast={toast} />}
+      {catView && <CategorySheet onEdit={(c) => { setCatView(null); setCatEdit({ cat: c }); }} ym={ym} cat={catView} onClose={() => setCatView(null)} openTx={openTx} refresh={refresh} toast={toast} />}
     </div>
   );
 }
 
-function Group({ ym, title, items, open, toggle, onEdit, onView, income }) {
+function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup }) {
   const planned = items.reduce((s, c) => s + c.planned, 0);
   const actual = items.reduce((s, c) => s + c.actual, 0);
   return (
@@ -139,6 +154,10 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income }) {
         <span className="row" style={{ gap: 8 }}><span className={"chev" + (open ? " open" : "")}><Icon name="chevR" size={16} /></span><span className="group-title">{title}</span></span>
         <span className="small muted num">{money(actual)} / {money(planned)}</span>
       </button>
+      {open && <div className="row" style={{ justifyContent: "flex-start", gap: 16, margin: "-4px 0 6px" }}>
+        <button className="small link" onClick={() => onAdd(title)}>＋ Add category</button>
+        <button className="small link" onClick={() => onRenameGroup(title)}>Rename</button>
+      </div>}
       {open && items.map((c) => {
         const pct = c.planned > 0 ? Math.min(100, (c.actual / c.planned) * 100) : c.actual > 0 ? 100 : 0;
         const over = !income && c.actual > c.planned;
