@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, money, monthLabel, Icon, Sheet, Donut, fmtDate } from "./ui";
+import CategorySheet from "./CategorySheet";
+import { describe, occurrences } from "@/lib/schedule";
 
 export default function Budget({ openHistory, ym, data, user, theme, refresh, toast, goTo, openTx }) {
   const [openGroups, setOpenGroups] = useState({});
@@ -113,9 +115,9 @@ export default function Budget({ openHistory, ym, data, user, theme, refresh, to
         </div>
       )}
 
-      <Group title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} />
+      <Group ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} />
       {groups.map((g) => (
-        <Group key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
+        <Group ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
           toggle={() => setOpenGroups({ ...openGroups, [g]: openGroups[g] === false })} onEdit={setEditing} onView={setCatView} />
       ))}
 
@@ -123,12 +125,12 @@ export default function Budget({ openHistory, ym, data, user, theme, refresh, to
 
       {editing && <EditPlanned ym={ym} cat={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); refresh(); }} />}
       {closing && <CloseSheet ym={ym} data={data} onClose={() => setClosing(false)} goTo={goTo} onDone={() => { setClosing(false); refresh(); toast(`${name} closed`); }} />}
-      {catView && <CategoryTx ym={ym} cat={catView} onClose={() => setCatView(null)} openTx={openTx} />}
+      {catView && <CategorySheet ym={ym} cat={catView} onClose={() => setCatView(null)} openTx={openTx} refresh={refresh} toast={toast} />}
     </div>
   );
 }
 
-function Group({ title, items, open, toggle, onEdit, onView, income }) {
+function Group({ ym, title, items, open, toggle, onEdit, onView, income }) {
   const planned = items.reduce((s, c) => s + c.planned, 0);
   const actual = items.reduce((s, c) => s + c.actual, 0);
   return (
@@ -144,7 +146,10 @@ function Group({ title, items, open, toggle, onEdit, onView, income }) {
         return (
           <div className="cat" key={c.id}>
             <div className="cat-top">
-              <button className="cat-name" style={{ textAlign: "left" }} onClick={() => onView(c)}>{c.name}</button>
+              <button className="cat-name" style={{ textAlign: "left" }} onClick={() => onView(c)}>
+                {c.name} <span className="chev" style={{ display: "inline-block", verticalAlign: "middle" }}><Icon name="chevR" size={14} /></span>
+                {c.sched && <div className="small muted" style={{ fontWeight: 500 }}>{describe(c.sched)} · {occurrences(c.sched, ym).length}× this month</div>}
+              </button>
               <button className="amount-btn num" onClick={() => onEdit(c)}>{money(c.planned)}</button>
             </div>
             <div className={"bar" + (over ? " over" : "")}><div style={{ width: pct + "%", background: income ? "var(--good)" : undefined }} /></div>
@@ -175,25 +180,6 @@ function EditPlanned({ ym, cat, onClose, onDone }) {
         <div className="small muted num">{cat.kind === "income" ? "Received" : "Spent"} so far: {money(cat.actual, true)}</div>
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save}>Save</button>
-      </div>
-    </Sheet>
-  );
-}
-
-function CategoryTx({ ym, cat, onClose, openTx }) {
-  const [items, setItems] = useState(null);
-  useEffect(() => { api(`/api/transactions?ym=${ym}&category=${cat.id}`).then((r) => setItems(r.items)); }, [ym, cat.id]);
-  return (
-    <Sheet title={cat.name} onClose={onClose}>
-      <div className="card">
-        {!items && <span className="spin" />}
-        {items && items.length === 0 && <div className="empty">No transactions yet.</div>}
-        {items && items.map((t) => (
-          <button key={t.id} className="tx" onClick={() => { onClose(); openTx(t); }}>
-            <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.account_name ? ` · ${t.account_name}` : ""}</div></span>
-            <span className="tx-amt num">{money(t.amount, true)}</span>
-          </button>
-        ))}
       </div>
     </Sheet>
   );

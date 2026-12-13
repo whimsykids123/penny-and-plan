@@ -31,6 +31,9 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
       {filter === "review" && (
         <div className="banner"><Icon name="inbox" /><span className="grow">These came in after their month was closed. Choose which month each belongs to.</span></div>
       )}
+      {filter === "all" && items && shown.length > 0 ? (
+        <Grouped items={shown} categories={categories} openTx={openTx} />
+      ) : (
       <div className="card">
         {!items && <div className="empty"><span className="spin" /></div>}
         {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All categorized. Nice!" : "No transactions this month yet."}</div>}
@@ -58,8 +61,49 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
           )
         ))}
       </div>
+      )}
     </div>
   );
+}
+
+// "All" view: transactions broken out by budget group and budget line
+function Grouped({ items, categories, openTx }) {
+  const [closed, setClosed] = useState({});
+  const byCat = {};
+  for (const t of items) (byCat[t.category_id ?? "none"] = byCat[t.category_id ?? "none"] || []).push(t);
+  const groups = [];
+  if (byCat.none) groups.push({ grp: "Needs a category", cats: [{ id: "none", name: "Uncategorized", kind: "expense" }] });
+  for (const g of [...new Set(categories.map((c) => c.grp))]) {
+    const cats = categories.filter((c) => c.grp === g && byCat[c.id]);
+    if (cats.length) groups.push({ grp: g, cats });
+  }
+  return groups.map(({ grp, cats }) => {
+    const total = cats.reduce((s, c) => s + byCat[c.id].reduce((x, t) => x + Number(t.amount), 0), 0);
+    return (
+      <div key={grp} className="card">
+        <div className="group-head"><span className="group-title">{grp}</span><span className="small muted num">{money(total, true)}</span></div>
+        {cats.map((c) => {
+          const txs = byCat[c.id];
+          const sum = txs.reduce((x, t) => x + Number(t.amount), 0);
+          const isOpen = !closed[c.id];
+          return (
+            <div key={c.id} style={{ borderTop: "1px solid var(--line)" }}>
+              <button className="row" style={{ width: "100%", padding: "10px 0" }} onClick={() => setClosed({ ...closed, [c.id]: isOpen })}>
+                <span className="row" style={{ gap: 6 }}><span className={"chev" + (isOpen ? " open" : "")}><Icon name="chevR" size={14} /></span><b style={{ fontWeight: 700 }}>{c.name}</b><span className="small muted">({txs.length})</span></span>
+                <b className={"num " + (sum > 0 ? "good" : "")}>{money(sum, true)}</b>
+              </button>
+              {isOpen && txs.map((t) => (
+                <button key={t.id} className="tx" style={{ paddingLeft: 20 }} onClick={() => openTx(t)}>
+                  <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.source === "cash" ? " · Cash" : t.account_name ? ` · ${t.account_name}` : ""}</div></span>
+                  <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
+                </button>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    );
+  });
 }
 
 export function CatOptions({ categories }) {
