@@ -126,7 +126,7 @@ export default function App() {
       </nav>
 
       {chat && <Chat ym={ym} user={user} onClose={() => setChat(false)} onChanged={(th) => { if (th) setThemeKey(th); refresh(); }} />}
-      {add && <AddSheet ym={ym} categories={cats} initial={add === "menu" ? null : add === "history" ? "photo" : add} history={add === "history"} bankInfo={{ ready: me.bankReady }}
+      {add && <AddSheet ym={ym} categories={cats} initial={add === "menu" ? null : add === "history" ? "photo" : add} history={add === "history"} aiOn={user.has_ai} bankInfo={{ ready: me.bankReady }}
         onClose={() => setAdd(null)} onDone={() => { setAdd(null); refresh(); }} toast={toast} />}
       {tx && <TxSheet tx={tx} categories={cats} onClose={() => setTx(null)} onDone={() => { setTx(null); refresh(); }} toast={toast} />}
       <Toast text={toastText} />

@@ -18,8 +18,8 @@ export const PATCH = handle(async (req, { params }) => {
     return { ok: true };
   }
   if (!t.needs_review && (await monthStatus(hh, t.ym)) === "closed") throw new HttpError(400, "This month is closed. Reopen it to make changes.");
-  await q(`UPDATE transactions SET category_id=$1, description=COALESCE($2,description), amount=COALESCE($3,amount) WHERE id=$4`,
-    [b.category_id === undefined ? t.category_id : b.category_id, b.description ?? null, b.amount ?? null, t.id]);
+  await q(`UPDATE transactions SET category_id=$1, description=COALESCE($2,description), amount=COALESCE($3,amount), note=$5 WHERE id=$4`,
+    [b.category_id === undefined ? t.category_id : b.category_id, b.description ?? null, b.amount ?? null, t.id, b.note === undefined ? t.note : (b.note || null)]);
   return { ok: true };
 });
 

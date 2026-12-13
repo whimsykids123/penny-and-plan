@@ -94,7 +94,7 @@ function Grouped({ items, categories, openTx }) {
               </button>
               {isOpen && txs.map((t) => (
                 <button key={t.id} className="tx" style={{ paddingLeft: 20 }} onClick={() => openTx(t)}>
-                  <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.source === "cash" ? " · Cash" : t.account_name ? ` · ${t.account_name}` : ""}</div></span>
+                  <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.source === "cash" ? " · Cash" : t.account_name ? ` · ${t.account_name}` : ""}{t.note ? ` · ${t.note}` : ""}</div></span>
                   <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
                 </button>
               ))}
@@ -151,10 +151,11 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
   const [desc, setDesc] = useState(tx.description);
   const [amount, setAmount] = useState(String(Math.abs(tx.amount)));
   const [dir, setDir] = useState(Number(tx.amount) > 0 ? "in" : "out");
+  const [note, setNote] = useState(tx.note || "");
   const [err, setErr] = useState("");
   async function save() {
     try {
-      await api(`/api/transactions/${tx.id}`, { method: "PATCH", body: { category_id: cat ? Number(cat) : null, description: desc, amount: (dir === "in" ? 1 : -1) * (Number(amount) || 0) } });
+      await api(`/api/transactions/${tx.id}`, { method: "PATCH", body: { category_id: cat ? Number(cat) : null, description: desc, amount: (dir === "in" ? 1 : -1) * (Number(amount) || 0), note } });
       onDone();
     } catch (e) { setErr(e.message); }
   }
@@ -172,6 +173,7 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
           <div className="field"><label>Type</label><select value={dir} onChange={(e) => setDir(e.target.value)}><option value="out">Money out</option><option value="in">Money in</option></select></div>
         </div>
         <div className="field"><label>Category</label><select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">Uncategorized</option><CatOptions categories={categories} /></select></div>
+        <div className="field"><label>Note</label><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to remember about this" /></div>
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save}>Save</button>
         <button className="btn danger" onClick={del}><Icon name="trash" size={18} /> Delete</button>

@@ -42,6 +42,10 @@ const P = {
   send: "M22 2L11 13M22 2l-7 20-4-9-9-4z", trash: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14", inbox: "M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-7z",
   cash: "M2 6h20v12H2zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 12h.01M18 12h.01", bell: "M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z",
+  mic: "M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8",
+  speaker: "M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14",
+  mute: "M11 5L6 9H2v6h4l5 4zM22 9l-6 6M16 9l6 6",
+  split: "M16 3h5v5M8 3H3v5M21 3l-7 7M3 3l7 7M12 22v-8",
 };
 export function Icon({ name, size = 20, stroke = 2 }) {
   return (

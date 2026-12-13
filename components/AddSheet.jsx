@@ -2,8 +2,10 @@
 import { useState } from "react";
 import { api, Icon, Sheet, todayIso, money } from "./ui";
 import { CatOptions } from "./Activity";
+import Mic from "./Mic";
+import { applyClarify, findCategory, CLARIFY_EXAMPLES } from "@/lib/clarify";
 
-export default function AddSheet({ ym, categories, initial, onClose, onDone, toast, bankInfo, history }) {
+export default function AddSheet({ ym, categories, initial, onClose, onDone, toast, bankInfo, history, aiOn }) {
   const [mode, setMode] = useState(initial || null);
   return (
     <Sheet title={mode === "manual" ? "Add transaction" : mode === "photo" ? (history ? "Upload past statements" : "Scan or upload a statement") : mode === "bank" ? "Link a bank or card" : "Add"} onClose={onClose}>
@@ -15,7 +17,7 @@ export default function AddSheet({ ym, categories, initial, onClose, onDone, toa
         </div>
       )}
       {mode === "manual" && <Manual categories={categories} onDone={onDone} toast={toast} />}
-      {mode === "photo" && <Photo ym={ym} categories={categories} onDone={onDone} toast={toast} history={history} />}
+      {mode === "photo" && <Photo ym={ym} categories={categories} onDone={onDone} toast={toast} history={history} aiOn={aiOn} />}
       {mode === "bank" && <Bank bankInfo={bankInfo} onDone={onDone} toast={toast} />}
     </Sheet>
   );
@@ -102,7 +104,7 @@ async function pdfText(file) {
   return out.join("\n");
 }
 
-function Photo({ ym, categories, onDone, toast, history }) {
+function Photo({ ym, categories, onDone, toast, history, aiOn }) {
   const [rows, setRows] = useState(null);
   const [progress, setProgress] = useState("");
   const [err, setErr] = useState("");
@@ -140,7 +142,7 @@ function Photo({ ym, categories, onDone, toast, history }) {
   const upd = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   async function save() {
     const items = rows.filter((r) => r.include && r.description && Number(r.amount)).map((r) => ({
-      date: r.date, description: r.description, amount: (r.dir === "in" ? 1 : -1) * Number(r.amount), category_id: r.category_id || undefined, source: "photo",
+      date: r.date, description: r.description, amount: (r.dir === "in" ? 1 : -1) * Number(r.amount), category_id: r.category_id || undefined, source: "photo", note: r.note || undefined,
     }));
     if (!items.length) return setErr("Nothing selected");
     setSaving(true);
@@ -177,6 +179,7 @@ function Photo({ ym, categories, onDone, toast, history }) {
       {rows && rows.length > 0 && (
         <>
           <div className="banner"><Icon name="check" /><span className="grow">Found {rows.length} lines. Check each one, then save.</span></div>
+          <Clarify rows={rows} setRows={setRows} categories={categories} aiOn={aiOn} />
           {rows.map((r, i) => (
             <div key={i} className="card stack" style={{ padding: 12, opacity: r.include ? 1 : 0.5 }}>
               <div className="row">
@@ -192,6 +195,17 @@ function Photo({ ym, categories, onDone, toast, history }) {
                 <select value={r.dir} onChange={(e) => upd(i, "dir", e.target.value)}><option value="out">Money out</option><option value="in">Money in</option></select>
                 <select value={r.category_id} onChange={(e) => upd(i, "category_id", e.target.value)}><option value="">Guess for me</option><CatOptions categories={categories} /></select>
               </div>
+              {r.noteOpen || r.note ? (
+                <input placeholder="Note (e.g. birthday gift for Sam)" value={r.note || ""} onChange={(e) => upd(i, "note", e.target.value)} />
+              ) : null}
+              <div className="row" style={{ justifyContent: "flex-start", gap: 16 }}>
+                {!r.noteOpen && !r.note && <button className="small link" onClick={() => upd(i, "noteOpen", true)}>+ Add note</button>}
+                <button className="small link" onClick={() => {
+                  const half = Math.round(Number(r.amount) * 50) / 100;
+                  const copy = [...rows]; copy.splice(i, 1, { ...r, amount: String(half) }, { ...r, amount: String(Math.round((Number(r.amount) - half) * 100) / 100), category_id: "" });
+                  setRows(copy);
+                }}>Split into two</button>
+              </div>
             </div>
           ))}
           <button className="btn" onClick={save} disabled={saving}>{saving ? <span className="spin" /> : `Save ${rows.filter((r) => r.include).length} transactions`}</button>
@@ -200,6 +214,67 @@ function Photo({ ym, categories, onDone, toast, history }) {
       )}
     </div>
   );
+}
+
+// ---------- clarify box (type or talk) ----------
+function Clarify({ rows, setRows, categories, aiOn }) {
+  const [text, setText] = useState("");
+  const [msgs, setMsgs] = useState([]);
+  const [busy, setBusy] = useState(false);
+  async function send(t) {
+    const m = (t ?? text).trim();
+    if (!m || busy) return;
+    setText("");
+    const r = applyClarify(m, rows, categories);
+    if (r.msg) { setRows(r.rows); setMsgs((x) => [...x, { q: m, a: r.msg }]); return; }
+    if (aiOn) {
+      setBusy(true);
+      try {
+        const res = await api("/api/statement-clarify", { body: { text: m, rows: rows.map((x, i) => ({ i, date: x.date, description: x.description, amount: x.amount, dir: x.dir, category: categories.find((c) => String(c.id) === String(x.category_id))?.name || null })) } });
+        setRows(applyAi(res.actions || [], rows, categories));
+        setMsgs((x) => [...x, { q: m, a: res.reply || "Done." }]);
+      } catch (e) { setMsgs((x) => [...x, { q: m, a: e.message }]); }
+      setBusy(false);
+      return;
+    }
+    setMsgs((x) => [...x, { q: m, a: `I didn't catch which line you mean. Try: "${CLARIFY_EXAMPLES[0]}" or "${CLARIFY_EXAMPLES[2]}".` }]);
+  }
+  return (
+    <div className="card stack" style={{ padding: 12 }}>
+      <div className="row"><b>Something to clarify?</b><span className="small muted">Type or talk</span></div>
+      {msgs.map((m, i) => (
+        <div key={i} className="stack" style={{ gap: 4 }}>
+          <div className="msg user" style={{ alignSelf: "flex-end", fontSize: 14 }}>{m.q}</div>
+          <div className="msg bot" style={{ alignSelf: "flex-start", fontSize: 14 }}>{m.a}</div>
+        </div>
+      ))}
+      {msgs.length === 0 && <div className="chips">{CLARIFY_EXAMPLES.map((c) => <button key={c} className="chip" onClick={() => setText(c)}>{c}</button>)}</div>}
+      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder='e.g. "Amazon was gifts"' />
+        <Mic onText={setText} onFinal={(t) => send(t)} size={46} />
+        <button className="icon-btn primary" style={{ width: 46, height: 46, flex: "none" }} aria-label="Apply" disabled={busy}>{busy ? <span className="spin" /> : <Icon name="send" size={18} />}</button>
+      </form>
+    </div>
+  );
+}
+
+function applyAi(actions, rows, categories) {
+  let out = rows.map((r) => ({ ...r }));
+  const splits = [];
+  for (const a of actions) {
+    const idx = (a.rows || []).filter((i) => out[i]);
+    if (a.type === "category") { const c = findCategory(categories, a.category); if (c) idx.forEach((i) => (out[i].category_id = String(c.id))); }
+    if (a.type === "skip") idx.forEach((i) => (out[i].include = false));
+    if (a.type === "note") idx.forEach((i) => (out[i].note = a.note));
+    if (a.type === "income") idx.forEach((i) => (out[i].dir = "in"));
+    if (a.type === "rename") idx.forEach((i) => (out[i].description = a.name));
+    if (a.type === "split" && out[a.row] && Array.isArray(a.parts)) splits.push(a);
+  }
+  splits.sort((x, y) => y.row - x.row).forEach((a) => {
+    const r = out[a.row];
+    out.splice(a.row, 1, ...a.parts.map((p) => { const c = findCategory(categories, p.category); return { ...r, amount: String(p.amount), category_id: c ? String(c.id) : "" }; }));
+  });
+  return out;
 }
 
 // ---------- bank link via Plaid ----------

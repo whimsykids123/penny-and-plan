@@ -30,7 +30,7 @@ export const POST = handle(async (req) => {
     const r = await addTransaction(user.household_id, {
       date: it.date, description: String(it.description).slice(0, 200), amount: Number(it.amount),
       category_id: it.category_id ? Number(it.category_id) : undefined, source: it.source || "manual",
-      external_id: it.external_id || null,
+      external_id: it.external_id || null, note: it.note || null,
     });
     if (r) { added++; if (r.needsReview) review++; }
   }
