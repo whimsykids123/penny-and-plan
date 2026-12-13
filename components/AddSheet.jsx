@@ -3,19 +3,19 @@ import { useState } from "react";
 import { api, Icon, Sheet, todayIso, money } from "./ui";
 import { CatOptions } from "./Activity";
 
-export default function AddSheet({ ym, categories, initial, onClose, onDone, toast, bankInfo }) {
+export default function AddSheet({ ym, categories, initial, onClose, onDone, toast, bankInfo, history }) {
   const [mode, setMode] = useState(initial || null);
   return (
-    <Sheet title={mode === "manual" ? "Add transaction" : mode === "photo" ? "Scan a statement" : mode === "bank" ? "Link a bank or card" : "Add"} onClose={onClose}>
+    <Sheet title={mode === "manual" ? "Add transaction" : mode === "photo" ? (history ? "Upload past statements" : "Scan or upload a statement") : mode === "bank" ? "Link a bank or card" : "Add"} onClose={onClose}>
       {!mode && (
         <div className="stack">
           <button className="option" onClick={() => setMode("manual")}><span className="oi"><Icon name="pen" /></span><span><b>Add by hand</b><span className="small muted">Cash, checks, anything else</span></span></button>
-          <button className="option" onClick={() => setMode("photo")}><span className="oi"><Icon name="camera" /></span><span><b>Take a picture of a statement</b><span className="small muted">We read the lines, you confirm</span></span></button>
+          <button className="option" onClick={() => setMode("photo")}><span className="oi"><Icon name="camera" /></span><span><b>Scan or upload a statement</b><span className="small muted">Photo or PDF — we read the lines, you confirm</span></span></button>
           <button className="option" onClick={() => setMode("bank")}><span className="oi"><Icon name="bank" /></span><span><b>Link a bank or credit card</b><span className="small muted">Transactions come in automatically</span></span></button>
         </div>
       )}
       {mode === "manual" && <Manual categories={categories} onDone={onDone} toast={toast} />}
-      {mode === "photo" && <Photo ym={ym} categories={categories} onDone={onDone} toast={toast} />}
+      {mode === "photo" && <Photo ym={ym} categories={categories} onDone={onDone} toast={toast} history={history} />}
       {mode === "bank" && <Bank bankInfo={bankInfo} onDone={onDone} toast={toast} />}
     </Sheet>
   );
@@ -82,27 +82,55 @@ export function parseStatement(text, ym) {
   return out;
 }
 
-function Photo({ ym, categories, onDone, toast }) {
+async function pdfText(file) {
+  await loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js");
+  const lib = window.pdfjsLib;
+  lib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  const doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
+  let out = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const tc = await page.getTextContent();
+    const rows = {};
+    for (const it of tc.items) {
+      if (!it.str.trim()) continue;
+      const y = Math.round(it.transform[5] / 3);
+      (rows[y] = rows[y] || []).push({ x: it.transform[4], s: it.str.trim() });
+    }
+    Object.keys(rows).map(Number).sort((a, b) => b - a).forEach((y) => out.push(rows[y].sort((a, b) => a.x - b.x).map((r) => r.s).join(" ")));
+  }
+  return out.join("\n");
+}
+
+function Photo({ ym, categories, onDone, toast, history }) {
   const [rows, setRows] = useState(null);
   const [progress, setProgress] = useState("");
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
+  const [savedCount, setSavedCount] = useState(0);
 
   async function read(files) {
     if (!files?.length) return;
     setErr(""); setRows(null);
     try {
       setProgress("Loading reader…");
-      await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
-      const worker = await window.Tesseract.createWorker("eng", 1, {
-        logger: (m) => m.status === "recognizing text" && setProgress(`Reading… ${Math.round(m.progress * 100)}%`),
-      });
-      let all = [];
+      let all = [], worker = null;
       for (const f of files) {
+        if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
+          setProgress("Reading PDF…");
+          all = all.concat(parseStatement(await pdfText(f), ym));
+          continue;
+        }
+        if (!worker) {
+          await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+          worker = await window.Tesseract.createWorker("eng", 1, {
+            logger: (m) => m.status === "recognizing text" && setProgress(`Reading… ${Math.round(m.progress * 100)}%`),
+          });
+        }
         const { data } = await worker.recognize(f);
         all = all.concat(parseStatement(data.text, ym));
       }
-      await worker.terminate();
+      if (worker) await worker.terminate();
       setRows(all);
       setProgress("");
       if (!all.length) setErr("We couldn't find transaction lines. Try a clearer, straight-on photo with good light.");
@@ -119,6 +147,7 @@ function Photo({ ym, categories, onDone, toast }) {
     try {
       const r = await api("/api/transactions", { body: { items } });
       toast(`Added ${r.added} transaction${r.added === 1 ? "" : "s"}${r.review ? ` (${r.review} in Review)` : ""}`);
+      if (history) { setRows(null); setSaving(false); setSavedCount((c) => c + r.added); return; }
       onDone();
     } catch (e) { setErr(e.message); setSaving(false); }
   }
@@ -127,10 +156,20 @@ function Photo({ ym, categories, onDone, toast }) {
     <div className="stack">
       {!rows && !progress && (
         <>
-          <p className="muted small" style={{ margin: 0 }}>Lay the statement flat in good light and take a straight-on photo of the transaction list. The photo is read on your phone and isn't uploaded.</p>
-          <label className="btn"><Icon name="camera" size={18} /> Take or choose photo
+          {history && <div className="banner"><Icon name="sparkle" /><span className="grow">Add 1–3 months of past bank or card statements. We'll use what you actually spent to suggest your first budget.</span></div>}
+          <p className="muted small" style={{ margin: 0 }}>Upload a PDF statement from your bank's website, or lay a paper statement flat in good light and take a straight-on photo. Files are read on your device.</p>
+          <label className="btn"><Icon name="inbox" size={18} /> Upload PDF or photo
+            <input type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => read([...e.target.files])} />
+          </label>
+          <label className="btn secondary"><Icon name="camera" size={18} /> Take a photo
             <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => read([...e.target.files])} />
           </label>
+        </>
+      )}
+      {history && savedCount > 0 && !rows && !progress && (
+        <>
+          <div className="banner good"><Icon name="check" /><span className="grow">{savedCount} past transactions saved. Add another month, or start your budget.</span></div>
+          <button className="btn" onClick={onDone}>Done — plan my budget</button>
         </>
       )}
       {progress && <div className="banner"><span className="spin" /><span className="grow">{progress}</span></div>}
@@ -156,7 +195,7 @@ function Photo({ ym, categories, onDone, toast }) {
             </div>
           ))}
           <button className="btn" onClick={save} disabled={saving}>{saving ? <span className="spin" /> : `Save ${rows.filter((r) => r.include).length} transactions`}</button>
-          <label className="btn ghost">Scan another photo<input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => read([...e.target.files])} /></label>
+          <label className="btn ghost">Add another statement<input type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => read([...e.target.files])} /></label>
         </>
       )}
     </div>

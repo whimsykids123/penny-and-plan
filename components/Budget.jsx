@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, money, monthLabel, Icon, Sheet, Donut, fmtDate } from "./ui";
 
-export default function Budget({ ym, data, user, theme, refresh, toast, goTo, openTx }) {
+export default function Budget({ openHistory, ym, data, user, theme, refresh, toast, goTo, openTx }) {
   const [openGroups, setOpenGroups] = useState({});
   const [editing, setEditing] = useState(null);
   const [starting, setStarting] = useState(false);
@@ -55,6 +55,7 @@ export default function Budget({ ym, data, user, theme, refresh, toast, goTo, op
           <div className="big">Start {name}</div>
           <p className="muted" style={{ margin: "6px 0 18px" }}>We'll suggest amounts based on what you actually spent in past months. You can adjust anything.</p>
           <button className="btn" onClick={() => setStarting(true)}>Start {name}</button>
+          <button className="btn ghost" style={{ marginTop: 10 }} onClick={openHistory}><Icon name="inbox" size={18} /> Upload past statements first</button>
         </div>
         {starting && <StartSheet ym={ym} style={user.budget_style} onClose={() => setStarting(false)} onDone={() => { setStarting(false); refresh(); toast(`${name} started`); }} />}
       </div>

@@ -94,6 +94,10 @@ export default function Onboarding({ user, onDone }) {
       {step === 2 && (
         <>
           <div><div className="big">Add your spending</div><div className="muted">Choose how transactions get into Penny & Plan. You can use both.</div></div>
+          <button className="option" onClick={() => finish("history")} disabled={busy}>
+            <span className="oi"><Icon name="inbox" /></span>
+            <span><b>Upload past statements</b><span className="small muted">Recommended: 1–3 months of PDFs or photos so your first budget is based on real spending.</span></span>
+          </button>
           <button className="option" onClick={() => finish("bank")} disabled={busy}>
             <span className="oi"><Icon name="bank" /></span>
             <span><b>Link a bank or credit card</b><span className="small muted">Transactions come in automatically.</span></span>

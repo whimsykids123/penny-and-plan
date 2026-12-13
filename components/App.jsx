@@ -34,7 +34,7 @@ export default function App() {
   const [cats, setCats] = useState([]);
   const [version, setVersion] = useState(0);
   const [chat, setChat] = useState(false);
-  const [add, setAdd] = useState(null); // null | "menu" | "manual" | "photo" | "bank"
+  const [add, setAdd] = useState(null); // null | "menu" | "manual" | "photo" | "bank" | "history"
   const [tx, setTx] = useState(null);
   const [toastText, setToastText] = useState("");
 
@@ -109,7 +109,7 @@ export default function App() {
         )}
       </header>
 
-      {tab === "budget" && <Budget ym={ym} data={data?.ym === ym ? data : null} user={user} theme={theme} refresh={refresh} toast={toast} goTo={goTo} openTx={setTx} />}
+      {tab === "budget" && <Budget openHistory={() => setAdd("history")} ym={ym} data={data?.ym === ym ? data : null} user={user} theme={theme} refresh={refresh} toast={toast} goTo={goTo} openTx={setTx} />}
       {tab === "activity" && <Activity ym={ym} filter={actFilter} setFilter={setActFilter} categories={cats} latestOpen={data?.latestOpen} refresh={refresh} openTx={setTx} version={version} toast={toast} />}
       {tab === "plan" && <Plans tab={planTab} setTab={setPlanTab} categories={cats} toast={toast} version={version} refresh={refresh} />}
       {tab === "reports" && <Reports ym={ym} theme={theme} />}
@@ -126,7 +126,7 @@ export default function App() {
       </nav>
 
       {chat && <Chat ym={ym} user={user} onClose={() => setChat(false)} onChanged={(th) => { if (th) setThemeKey(th); refresh(); }} />}
-      {add && <AddSheet ym={ym} categories={cats} initial={add === "menu" ? null : add} bankInfo={{ ready: me.bankReady }}
+      {add && <AddSheet ym={ym} categories={cats} initial={add === "menu" ? null : add === "history" ? "photo" : add} history={add === "history"} bankInfo={{ ready: me.bankReady }}
         onClose={() => setAdd(null)} onDone={() => { setAdd(null); refresh(); }} toast={toast} />}
       {tx && <TxSheet tx={tx} categories={cats} onClose={() => setTx(null)} onDone={() => { setTx(null); refresh(); }} toast={toast} />}
       <Toast text={toastText} />
