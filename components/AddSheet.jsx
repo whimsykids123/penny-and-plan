@@ -163,35 +163,44 @@ function Photo({ ym, categories, onDone, toast }) {
   );
 }
 
-// ---------- bank link via Teller ----------
+// ---------- bank link via Plaid ----------
+export async function openPlaid({ token, receivedRedirectUri, onLinked, onError, onExit }) {
+  await loadScript("https://cdn.plaid.com/link/v2/stable/link-initialize.js");
+  const handler = window.Plaid.create({
+    token,
+    receivedRedirectUri,
+    onSuccess: async (public_token, metadata) => {
+      try {
+        const r = await api("/api/bank/enroll", { body: { public_token, institution: metadata?.institution?.name } });
+        try { localStorage.removeItem("pp_link_token"); } catch {}
+        onLinked(r);
+      } catch (e) { onError(e); }
+    },
+    onExit: () => onExit && onExit(),
+  });
+  handler.open();
+}
+
 function Bank({ bankInfo, onDone, toast }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function connect() {
-    if (!bankInfo?.appId) return setErr("Bank linking isn't turned on for this app yet.");
+    if (!bankInfo?.ready) return setErr("Bank linking isn't turned on for this app yet.");
     setErr(""); setBusy(true);
     try {
-      await loadScript("https://cdn.teller.io/connect/connect.js");
-      const tc = window.TellerConnect.setup({
-        applicationId: bankInfo.appId,
-        environment: bankInfo.env,
-        products: ["transactions", "balance"],
-        selectAccount: "multiple",
-        onSuccess: async (enrollment) => {
-          try {
-            const r = await api("/api/bank/enroll", { body: { accessToken: enrollment.accessToken, enrollment: enrollment.enrollment } });
-            toast(`Connected. Imported ${r.added} transactions.`);
-            onDone();
-          } catch (e) { setErr(e.message); setBusy(false); }
-        },
+      const { link_token } = await api("/api/bank/link-token", { body: {} });
+      try { localStorage.setItem("pp_link_token", link_token); } catch {}
+      await openPlaid({
+        token: link_token,
+        onLinked: (r) => { toast(r.note || `Connected. Imported ${r.added} transactions.`); onDone(); },
+        onError: (e) => { setErr(e.message); setBusy(false); },
         onExit: () => setBusy(false),
       });
-      tc.open();
     } catch (e) { setErr(e.message); setBusy(false); }
   }
   return (
     <div className="stack">
-      <p className="muted small" style={{ margin: 0 }}>You'll sign in to your bank in a secure window run by Teller, our bank-connection partner. Penny & Plan never sees your bank password and can only read transactions and balances.</p>
+      <p className="muted small" style={{ margin: 0 }}>You'll sign in to your bank in a secure window run by Plaid, the bank-connection service used by thousands of apps. Penny & Plan never sees your bank password and can only read transactions and balances.</p>
       {err && <div className="error">{err}</div>}
       <button className="btn" onClick={connect} disabled={busy}>{busy ? <span className="spin" /> : <><Icon name="bank" size={18} /> Connect a bank or card</>}</button>
     </div>
