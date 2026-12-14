@@ -100,7 +100,7 @@ export default function App() {
     <div className="app">
       <header className="header">
         <div className="header-top">
-          <div className="brand"><span className="brand-dot">P</span>Penny & Plan</div>
+          <div className="brand"><span className="brand-dot">P</span>Penny Pinchers</div>
           <div className="row" style={{ gap: 8 }}>
             {showMonth && status !== undefined && (
               <span className={"pill " + (status === "open" ? "open" : status === "closed" ? "closed" : "warn")}>

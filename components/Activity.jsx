@@ -17,7 +17,11 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
   const shown = (items || []).filter((t) => !q || t.description.toLowerCase().includes(q.toLowerCase()));
 
   async function quickCat(t, cid) {
-    try { await api(`/api/transactions/${t.id}`, { method: "PATCH", body: { category_id: cid ? Number(cid) : null } }); refresh(); }
+    try {
+      const r = await api(`/api/transactions/${t.id}`, { method: "PATCH", body: { category_id: cid ? Number(cid) : null } });
+      if (r.also) toast(`Got it — filed ${r.also} more from the same place too`);
+      refresh();
+    }
     catch (e) { toast(e.message); }
   }
 
@@ -146,9 +150,17 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
   const [dir, setDir] = useState(Number(tx.amount) > 0 ? "in" : "out");
   const [note, setNote] = useState(tx.note || "");
   const [err, setErr] = useState("");
+  const [guess, setGuess] = useState(null);
+  // nothing picked yet? guess first, from past entries
+  useEffect(() => {
+    if (tx.category_id) return;
+    api("/api/guess", { body: { items: [{ description: tx.description, amount: tx.amount }] } })
+      .then((r) => { const g = r.guesses[0]; if (g) { setGuess(g); setCat((c) => c || String(g.category_id)); } }).catch(() => {});
+  }, []);
   async function save() {
     try {
-      await api(`/api/transactions/${tx.id}`, { method: "PATCH", body: { category_id: cat ? Number(cat) : null, description: desc, amount: (dir === "in" ? 1 : -1) * (Number(amount) || 0), note } });
+      const r = await api(`/api/transactions/${tx.id}`, { method: "PATCH", body: { category_id: cat ? Number(cat) : null, description: desc, amount: (dir === "in" ? 1 : -1) * (Number(amount) || 0), note } });
+      if (r.also && toast) toast(`Got it — filed ${r.also} more from the same place too`);
       onDone();
     } catch (e) { setErr(e.message); }
   }
@@ -165,7 +177,10 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
           <div className="field"><label>Amount</label><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} /></div>
           <div className="field"><label>Type</label><select value={dir} onChange={(e) => setDir(e.target.value)}><option value="out">Money out</option><option value="in">Money in</option></select></div>
         </div>
-        <div className="field"><label>Category</label><CatSelect value={cat} onChange={setCat} categories={categories} empty="Uncategorized" /></div>
+        <div className="field"><label>Category</label><CatSelect value={cat} onChange={(v) => { setGuess(null); setCat(v); }} categories={categories} empty="Uncategorized" />
+          {guess && String(cat) === String(guess.category_id) && <div className="small guess-hint"><Icon name="sparkle" size={14} /> {guess.why === "learned" ? "You picked this last time" : guess.why === "history" ? "Guessed from your past entries" : "Our best guess"} — save to confirm.</div>}
+          {tx.cat_auto && !guess && String(cat) === String(tx.category_id) && <div className="small guess-hint"><Icon name="sparkle" size={14} /> We guessed this one. Change it if it's wrong and we'll remember.</div>}
+        </div>
         <div className="field"><label>Note</label><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to remember about this" /></div>
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save}>Save</button>

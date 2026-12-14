@@ -12,9 +12,9 @@ export default function RequestSheet({ user, onClose }) {
   const [kind, setKind] = useState("idea");
   const [text, setText] = useState("");
   const kindLabel = Object.fromEntries(KINDS)[kind];
-  const body = `Penny & Plan request\n${kindLabel}${section ? ` — ${section}` : ""}\n\n${text.trim()}\n\nFrom: ${user.name} (${user.email})`;
+  const body = `Penny Pinchers request\n${kindLabel}${section ? ` — ${section}` : ""}\n\n${text.trim()}\n\nFrom: ${user.name} (${user.email})`;
   const ready = text.trim().length > 0;
-  const subject = `Penny & Plan: ${kindLabel}${section ? ` (${section})` : ""}`;
+  const subject = `Penny Pinchers: ${kindLabel}${section ? ` (${section})` : ""}`;
   const sms = `sms:${OWNER.phone}?&body=${encodeURIComponent(body)}`;
   const mail = `mailto:${OWNER.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const chip = (on) => (on ? { background: "var(--primary)", color: "var(--surface)", borderColor: "var(--primary)" } : {});
@@ -22,7 +22,7 @@ export default function RequestSheet({ user, onClose }) {
   return (
     <Sheet title="Send a request" onClose={onClose}>
       <div className="stack">
-        <div className="small muted">Goes to {OWNER.name}, who runs Penny & Plan.</div>
+        <div className="small muted">Goes to {OWNER.name}, who runs Penny Pinchers.</div>
         <div className="field"><label>What kind?</label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             {KINDS.map(([k, l]) => <button key={k} className="chip" style={chip(kind === k)} onClick={() => setKind(k)}>{l}</button>)}

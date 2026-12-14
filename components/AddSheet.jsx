@@ -4,6 +4,9 @@ import { api, Icon, Sheet, todayIso, money } from "./ui";
 import { CatSelect } from "./Categories";
 import Mic from "./Mic";
 import { applyClarify, findCategory, CLARIFY_EXAMPLES } from "@/lib/clarify";
+import { descKey } from "@/lib/guess-core";
+
+const WHY = { learned: "You picked this last time", history: "Guessed from your past entries", keyword: "Our best guess" };
 
 export default function AddSheet({ ym, categories, initial, onClose, onDone, toast, bankInfo, history, aiOn }) {
   const [mode, setMode] = useState(initial || null);
@@ -26,7 +29,21 @@ export default function AddSheet({ ym, categories, initial, onClose, onDone, toa
 function Manual({ categories, onDone, toast }) {
   const [f, setF] = useState({ date: todayIso(), description: "", amount: "", dir: "out", category_id: "", cash: false });
   const [err, setErr] = useState("");
+  const [guess, setGuess] = useState(null); // the app's guess, shown before saving
+  const touched = useRef(false);            // true once the user picks a category themselves
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  // guess the category while they type, from their past entries
+  useEffect(() => {
+    if (touched.current) return;
+    if (f.description.trim().length < 3) { setGuess(null); setF((x) => ({ ...x, category_id: "" })); return; }
+    let off = false;
+    const t = setTimeout(() => {
+      api("/api/guess", { body: { items: [{ description: f.description, amount: (f.dir === "in" ? 1 : -1) * (Number(f.amount) || 1) }] } })
+        .then((r) => { if (off || touched.current) return; const g = r.guesses[0]; setGuess(g); setF((x) => ({ ...x, category_id: g ? String(g.category_id) : "" })); })
+        .catch(() => {});
+    }, 350);
+    return () => { off = true; clearTimeout(t); };
+  }, [f.description, f.dir]);
   async function save() {
     if (!f.description || !f.amount) return setErr("Add a description and amount");
     try {
@@ -43,7 +60,9 @@ function Manual({ categories, onDone, toast }) {
         <div className="field"><label>Amount</label><input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value.replace(/[^\d.]/g, "") })} placeholder="0.00" /></div>
         <div className="field"><label>Date</label><input type="date" value={f.date} onChange={set("date")} /></div>
       </div>
-      <div className="field"><label>Category</label><CatSelect value={f.category_id} onChange={(v) => setF({ ...f, category_id: v })} categories={categories} empty="Guess for me" /></div>
+      <div className="field"><label>Category</label><CatSelect value={f.category_id} onChange={(v) => { touched.current = true; setGuess(null); setF({ ...f, category_id: v }); }} categories={categories} empty="Guess for me" />
+        {guess && f.category_id && <div className="small guess-hint"><Icon name="sparkle" size={14} /> {WHY[guess.why]} — change it if it's wrong and we'll remember.</div>}
+      </div>
       <label className="row" style={{ justifyContent: "flex-start", gap: 10 }}><input type="checkbox" checked={f.cash} onChange={set("cash")} style={{ width: 20, height: 20 }} /> Paid / received in cash</label>
       {err && <div className="error">{err}</div>}
       <button className="btn" onClick={save}>Add transaction</button>
@@ -154,6 +173,14 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
         all = all.concat(parseStatement(data.text, ym));
       }
       if (worker) await worker.terminate();
+      // guess every line's category first, from past entries
+      if (all.length) {
+        setProgress("Guessing categories…");
+        try {
+          const g = await api("/api/guess", { body: { items: all.map((r) => ({ description: r.description, amount: (r.dir === "in" ? 1 : -1) * Number(r.amount) })) } });
+          all = all.map((r, i) => (g.guesses[i] ? { ...r, category_id: String(g.guesses[i].category_id), guessed: g.guesses[i].why } : r));
+        } catch {}
+      }
       setRows((prev) => [...(prev || base || []), ...all]);
       setProgress("");
       if (!all.length) setErr("We couldn't find transaction lines. Try a clearer, straight-on photo with good light.");
@@ -161,9 +188,18 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
   }
 
   const upd = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  // Picking a category teaches the rest of this statement: same-place lines that are blank or only guessed follow along
+  const pickCat = (i, v) => {
+    const key = descKey(rows[i].description);
+    setRows(rows.map((r, j) => {
+      if (j === i) return { ...r, category_id: v, guessed: undefined };
+      if (v && key && r.dir === rows[i].dir && (!r.category_id || r.guessed) && descKey(r.description) === key) return { ...r, category_id: v, guessed: "learned" };
+      return r;
+    }));
+  };
   async function save() {
     const items = rows.filter((r) => r.include && r.description && Number(r.amount)).map((r) => ({
-      date: r.date, description: r.description, amount: (r.dir === "in" ? 1 : -1) * Number(r.amount), category_id: r.category_id || undefined, source: "photo", note: r.note || undefined,
+      date: r.date, description: r.description, amount: (r.dir === "in" ? 1 : -1) * Number(r.amount), category_id: r.category_id || undefined, guessed: r.category_id && r.guessed ? true : undefined, source: "photo", note: r.note || undefined,
     }));
     if (!items.length) return setErr("Nothing selected");
     setSaving(true);
@@ -230,8 +266,9 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
               </div>
               <div className="grid2">
                 <select value={r.dir} onChange={(e) => upd(i, "dir", e.target.value)}><option value="out">Money out</option><option value="in">Money in</option></select>
-                <CatSelect value={r.category_id} onChange={(v) => upd(i, "category_id", v)} categories={categories} empty="Guess for me" />
+                <CatSelect value={r.category_id} onChange={(v) => pickCat(i, v)} categories={categories} empty="Guess for me" />
               </div>
+              {r.guessed && r.category_id && <div className="small guess-hint"><Icon name="sparkle" size={14} /> {WHY[r.guessed] || WHY.history}</div>}
               {r.noteOpen || r.note ? (
                 <input placeholder="Note (e.g. birthday gift for Sam)" value={r.note || ""} onChange={(e) => upd(i, "note", e.target.value)} />
               ) : null}
@@ -351,7 +388,7 @@ function Bank({ bankInfo, onDone, toast }) {
   }
   return (
     <div className="stack">
-      <p className="muted small" style={{ margin: 0 }}>You'll sign in to your bank in a secure window run by Plaid, the bank-connection service used by thousands of apps. Penny & Plan never sees your bank password and can only read transactions and balances.</p>
+      <p className="muted small" style={{ margin: 0 }}>You'll sign in to your bank in a secure window run by Plaid, the bank-connection service used by thousands of apps. Penny Pinchers never sees your bank password and can only read transactions and balances.</p>
       {err && <div className="error">{err}</div>}
       <button className="btn" onClick={connect} disabled={busy}>{busy ? <span className="spin" /> : <><Icon name="bank" size={18} /> Connect a bank or card</>}</button>
     </div>

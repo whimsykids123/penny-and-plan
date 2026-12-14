@@ -1,10 +1,10 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "Penny & Plan",
+  title: "Penny Pinchers",
   description: "A simple, beautiful monthly budget.",
   manifest: "/manifest.json",
-  appleWebApp: { capable: true, title: "Penny & Plan", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Penny Pinchers", statusBarStyle: "default" },
   icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
 };
 export const viewport = { width: "device-width", initialScale: 1, maximumScale: 1, viewportFit: "cover", themeColor: "#F7F5F2" };

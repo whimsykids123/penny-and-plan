@@ -5,7 +5,7 @@ export const POST = handle(async () => {
   const user = await requireUser();
   if (!plaidReady()) throw new HttpError(400, "Bank linking isn't turned on for this app yet.");
   const body = {
-    client_name: "Penny & Plan",
+    client_name: "Penny Pinchers",
     language: "en",
     country_codes: ["US"],
     user: { client_user_id: `household-${user.household_id}` },

@@ -1,6 +1,7 @@
 import { q } from "@/lib/db";
 import { requireUser, handle, HttpError } from "@/lib/auth";
-import { addTransaction, currentYm } from "@/lib/budget";
+import { addTransaction, currentYm, categories } from "@/lib/budget";
+import { loadGuesser } from "@/lib/guess";
 export const dynamic = "force-dynamic";
 
 export const GET = handle(async (req) => {
@@ -25,14 +26,18 @@ export const POST = handle(async (req) => {
   const body = await req.json();
   const items = Array.isArray(body.items) ? body.items : [body];
   let added = 0, review = 0;
+  // one guesser for the whole batch; refreshed whenever the user's own pick teaches it something
+  const cats = await categories(user.household_id);
+  let guesser = await loadGuesser(user.household_id, cats);
   for (const it of items) {
     if (!it.date || !it.description || it.amount === undefined || isNaN(Number(it.amount))) throw new HttpError(400, "Each transaction needs a date, description and amount");
     const r = await addTransaction(user.household_id, {
       date: it.date, description: String(it.description).slice(0, 200), amount: Number(it.amount),
-      category_id: it.category_id ? Number(it.category_id) : undefined, source: it.source || "manual",
+      category_id: it.category_id ? Number(it.category_id) : undefined, guessed: !!it.guessed, guesser, source: it.source || "manual",
       external_id: it.external_id || null, note: it.note || null,
     });
     if (r) { added++; if (r.needsReview) review++; }
+    if (r && it.category_id && !it.guessed && items.length > 1) guesser = await loadGuesser(user.household_id, cats);
   }
   return { added, review };
 });

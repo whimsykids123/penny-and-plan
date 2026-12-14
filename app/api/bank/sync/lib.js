@@ -1,6 +1,7 @@
+import { loadGuesser } from "@/lib/guess";
 import { q, one } from "@/lib/db";
 import { plaid, categoryHint } from "@/lib/plaid";
-import { addTransaction, monthStatus } from "@/lib/budget";
+import { addTransaction, monthStatus, categories } from "@/lib/budget";
 
 export async function syncLink(hh, link) {
   // accounts + balances
@@ -17,6 +18,7 @@ export async function syncLink(hh, link) {
   }
   // transactions (incremental)
   let cursor = link.cursor || undefined, more = true, added = 0, review = 0;
+  const guesser = await loadGuesser(hh, await categories(hh)); // guesses from past entries
   while (more) {
     const t = await plaid("/transactions/sync", { access_token: link.access_token, cursor, count: 250 });
     for (const x of [...t.added, ...t.modified]) {
@@ -27,7 +29,7 @@ export async function syncLink(hh, link) {
         external_id: x.transaction_id, account_id: a.id, date: x.date,
         description: x.merchant_name || x.name,
         amount: -Number(x.amount), // Plaid: positive = money out
-        source: "bank", bank_category: categoryHint(x.personal_finance_category),
+        source: "bank", guesser, bank_category: categoryHint(x.personal_finance_category),
       });
       if (r) { added++; if (r.needsReview) review++; }
     }

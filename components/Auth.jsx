@@ -25,7 +25,7 @@ export default function Auth({ onDone }) {
     <div className="auth">
       <div className="logo-big">P&</div>
       <div>
-        <div className="big" style={{ fontSize: 32 }}>Penny & Plan</div>
+        <div className="big" style={{ fontSize: 32 }}>Penny Pinchers</div>
         <div className="muted">Give every month a plan.</div>
       </div>
       <div className="seg">
