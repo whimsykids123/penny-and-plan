@@ -1,4 +1,4 @@
-# Penny Pinchers
+# Penny & Plan
 
 A simple monthly budgeting app (Next.js + Postgres). Households sign up, start and close each month, link banks (Plaid) or scan statements, and chat to make changes.
 

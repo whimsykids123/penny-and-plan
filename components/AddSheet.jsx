@@ -388,7 +388,7 @@ function Bank({ bankInfo, onDone, toast }) {
   }
   return (
     <div className="stack">
-      <p className="muted small" style={{ margin: 0 }}>You'll sign in to your bank in a secure window run by Plaid, the bank-connection service used by thousands of apps. Penny Pinchers never sees your bank password and can only read transactions and balances.</p>
+      <p className="muted small" style={{ margin: 0 }}>You'll sign in to your bank in a secure window run by Plaid, the bank-connection service used by thousands of apps. Penny & Plan never sees your bank password and can only read transactions and balances.</p>
       {err && <div className="error">{err}</div>}
       <button className="btn" onClick={connect} disabled={busy}>{busy ? <span className="spin" /> : <><Icon name="bank" size={18} /> Connect a bank or card</>}</button>
     </div>
