@@ -181,6 +181,22 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
           all = all.map((r, i) => (g.guesses[i] ? { ...r, category_id: String(g.guesses[i].category_id), guessed: g.guesses[i].why } : r));
         } catch {}
       }
+      // already in the app (bank feed or an earlier upload)? flag it and leave it unchecked
+      if (all.length) {
+        setProgress("Checking for duplicates…");
+        try {
+          const signed = all.map((r) => ({ date: r.date, description: r.description, amount: (r.dir === "in" ? 1 : -1) * Number(r.amount) }));
+          const d = await api("/api/dupes/check", { body: { rows: signed } });
+          all = all.map((r, i) => (d.matches[i] ? { ...r, include: false, dupe: d.matches[i] } : r));
+        } catch {}
+        // the same line twice in what's being uploaded now (e.g. overlapping statements)
+        const seen = new Set((rows || base || []).map((r) => `${r.date}|${r.dir}|${Number(r.amount)}|${r.description}`));
+        all = all.map((r) => {
+          const k = `${r.date}|${r.dir}|${Number(r.amount)}|${r.description}`;
+          if (seen.has(k) && !r.dupe) return { ...r, include: false, dupe: { source: "upload", date: r.date, description: r.description } };
+          seen.add(k); return r;
+        });
+      }
       setRows((prev) => [...(prev || base || []), ...all]);
       setProgress("");
       if (!all.length) setErr("We couldn't find transaction lines. Try a clearer, straight-on photo with good light.");
@@ -252,6 +268,10 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
       {rows && rows.length > 0 && (
         <>
           <div className="banner"><Icon name="check" /><span className="grow">Found {rows.length} lines. Check each one, then save.</span></div>
+          {rows.some((r) => r.dupe) && (
+            <div className="banner warn"><Icon name="inbox" /><span className="grow"><b>{rows.filter((r) => r.dupe).length} line{rows.filter((r) => r.dupe).length === 1 ? " is" : "s are"} already in the app</b> (from your bank feed or an earlier upload). We unchecked {rows.filter((r) => r.dupe).length === 1 ? "it" : "them"} so nothing is counted twice.</span>
+              <button className="small link" onClick={() => setRows(rows.filter((r) => !r.dupe))}>Hide them</button></div>
+          )}
           <Clarify rows={rows} setRows={setRows} categories={categories} aiOn={aiOn} />
           {rows.map((r, i) => (
             <div key={i} className="card stack" style={{ padding: 12, opacity: r.include ? 1 : 0.5 }}>
@@ -259,6 +279,7 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
                 <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={r.include} onChange={(e) => upd(i, "include", e.target.checked)} style={{ width: 20, height: 20 }} /> Include</label>
                 <b className={"num " + (r.dir === "in" ? "good" : "")}>{r.dir === "in" ? "+" : "-"}{money(r.amount, true)}</b>
               </div>
+              {r.dupe && <div className="small" style={{ color: "var(--accent)", fontWeight: 700 }}>⚠ Possible duplicate — already in {r.dupe.source === "bank" ? `from ${r.dupe.account_name || "your bank feed"}` : r.dupe.source === "upload" ? "this upload" : "from an earlier upload"} ({fmtDateShort(r.dupe.date)}{r.dupe.description && r.dupe.description !== r.description ? ` · ${r.dupe.description}` : ""}). Check Include only if it's a separate purchase.</div>}
               <input value={r.description} onChange={(e) => upd(i, "description", e.target.value)} />
               <div className="grid2">
                 <input type="date" value={r.date} onChange={(e) => upd(i, "date", e.target.value)} />
@@ -289,6 +310,8 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
     </div>
   );
 }
+
+const fmtDateShort = (d) => new Date(String(d).slice(0, 10) + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 // ---------- clarify box (type or talk) ----------
 function Clarify({ rows, setRows, categories, aiOn }) {

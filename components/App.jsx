@@ -12,6 +12,8 @@ import Reports from "./Reports";
 import Settings from "./Settings";
 import Chat from "./Chat";
 import AddSheet from "./AddSheet";
+import QuickCat from "./QuickCat";
+import DupesSheet from "./Dupes";
 
 function applyTheme(key) {
   const t = THEMES[key] || THEMES.coral;
@@ -37,6 +39,9 @@ export default function App() {
   const [chat, setChat] = useState(false);
   const [add, setAdd] = useState(null); // null | "menu" | "manual" | "photo" | "bank" | "history"
   const [tx, setTx] = useState(null);
+  const [txFull, setTxFull] = useState(null);
+  const [dupes, setDupes] = useState(false);
+  useEffect(() => { const h = () => setDupes(true); window.addEventListener("pp:dupes", h); return () => window.removeEventListener("pp:dupes", h); }, []);
   const [toastText, setToastText] = useState("");
 
   const toast = useCallback((t) => { setToastText(t); clearTimeout(window.__pt); window.__pt = setTimeout(() => setToastText(""), 2800); }, []);
@@ -143,7 +148,9 @@ export default function App() {
       {chat && <Chat ym={ym} user={user} onClose={() => setChat(false)} onChanged={(th, pc) => { if (th) setThemeKey(th); if (pc) loadMe(); refresh(); }} />}
       {add && <AddSheet ym={ym} categories={cats} initial={add === "menu" ? null : add === "history" ? "photo" : add} history={add === "history"} aiOn={user.has_ai} bankInfo={{ ready: me.bankReady }}
         onClose={() => setAdd(null)} onDone={() => { setAdd(null); refresh(); }} toast={toast} />}
-      {tx && <TxSheet tx={tx} categories={cats} onClose={() => setTx(null)} onDone={() => { setTx(null); refresh(); }} toast={toast} />}
+      {tx && <QuickCat tx={tx} categories={cats} onClose={() => setTx(null)} onDone={() => { setTx(null); refresh(); }} onMore={() => { setTxFull(tx); setTx(null); }} toast={toast} />}
+      {txFull && <TxSheet tx={txFull} categories={cats} onClose={() => setTxFull(null)} onDone={() => { setTxFull(null); refresh(); }} toast={toast} />}
+      {dupes && <DupesSheet onClose={() => setDupes(false)} onDone={() => { setDupes(false); refresh(); }} toast={toast} />}
       <Toast text={toastText} />
     </div>
   );

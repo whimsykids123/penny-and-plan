@@ -32,8 +32,8 @@ export const PATCH = handle(async (req, { params }) => {
     const key = descKey(b.description ?? t.description);
     if (key) {
       const open = await q(`SELECT t.id, t.description FROM transactions t LEFT JOIN months m ON m.household_id=t.household_id AND m.ym=t.ym
-        WHERE t.household_id=$1 AND t.id<>$2 AND t.category_id IS NULL AND NOT t.needs_review AND COALESCE(m.status,'') <> 'closed'
-          AND sign(t.amount)=sign($3::numeric)`, [hh, t.id, b.amount ?? t.amount]);
+        WHERE t.household_id=$1 AND t.id<>$2 AND (t.category_id IS NULL OR (t.cat_auto AND t.category_id IS DISTINCT FROM $4::int)) AND NOT t.needs_review AND COALESCE(m.status,'') <> 'closed'
+          AND sign(t.amount)=sign($3::numeric)`, [hh, t.id, b.amount ?? t.amount, b.category_id]);
       const ids = open.filter((o) => descKey(o.description) === key).map((o) => o.id);
       if (ids.length) { await q(`UPDATE transactions SET category_id=$1, cat_auto=true WHERE id = ANY($2)`, [b.category_id, ids]); also = ids.length; }
     }

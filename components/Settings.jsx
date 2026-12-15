@@ -46,7 +46,11 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
     <div className="page">
       <button className="option" onClick={() => setRequest(true)}>
         <span className="oi"><Icon name="chat" /></span>
-        <span><b>Send a request</b><span className="small muted">Ask for a feature, report a problem, or ask a question — by text or email.</span></span>
+        <span><b>Send a request</b><span className="small muted">Ask for a feature, report a problem, or ask a question.</span></span>
+      </button>
+      <button className="option" onClick={() => window.dispatchEvent(new Event("pp:dupes"))}>
+        <span className="oi"><Icon name="inbox" /></span>
+        <span><b>Find duplicates</b><span className="small muted">Remove purchases that came in twice (bank feed + a statement upload).</span></span>
       </button>
       {request && <RequestSheet user={user} onClose={() => setRequest(false)} />}
       <div className="card">

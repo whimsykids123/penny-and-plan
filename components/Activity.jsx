@@ -6,6 +6,8 @@ import { CatOptions as CatOpts, CatSelect } from "./Categories";
 export default function Activity({ ym, filter, setFilter, categories, latestOpen, refresh, openTx, version, toast }) {
   const [items, setItems] = useState(null);
   const [q, setQ] = useState("");
+  const [dupeCount, setDupeCount] = useState(0);
+  useEffect(() => { api("/api/dupes").then((r) => setDupeCount(r.pairs.length)).catch(() => {}); }, [version]);
 
   useEffect(() => {
     setItems(null);
@@ -32,6 +34,11 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
         <button className={filter === "uncategorized" ? "on" : ""} onClick={() => setFilter("uncategorized")}>Uncategorized</button>
         <button className={filter === "review" ? "on" : ""} onClick={() => setFilter("review")}>Review</button>
       </div>
+      {dupeCount > 0 && (
+        <button className="banner" style={{ width: "100%", textAlign: "left" }} onClick={() => window.dispatchEvent(new Event("pp:dupes"))}>
+          <Icon name="inbox" /><span className="grow"><b>{dupeCount} possible duplicate{dupeCount === 1 ? "" : "s"}</b> — the same purchase came in twice. Tap to review and remove.</span><Icon name="chevR" size={16} />
+        </button>
+      )}
       {filter !== "review" && <input placeholder="Search transactions" value={q} onChange={(e) => setQ(e.target.value)} />}
       {filter === "review" && (
         <div className="banner"><Icon name="inbox" /><span className="grow">These came in after their month was closed. Choose which month each belongs to.</span></div>
