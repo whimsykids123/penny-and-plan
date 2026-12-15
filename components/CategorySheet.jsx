@@ -11,11 +11,22 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
   const [editing, setEditing] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [planned, setPlannedLocal] = useState(cat.planned);
+  const [parts, setPartsLocal] = useState(cat.parts || null); // this month's dates and amounts
+  const [editDates, setEditDates] = useState(null); // rows being edited
+  async function saveDates() {
+    if (editDates.some((p) => Number(p.amount) && !p.date)) return toast("Pick a date for every amount");
+    try {
+      const r = await api("/api/budget", { body: { ym, category_id: cat.id, parts: editDates } });
+      setPartsLocal(r.parts.length ? r.parts : null); setPlannedLocal(r.planned); setEditDates(null); refresh(); toast("Dates saved");
+    } catch (e) { toast(e.message); }
+  }
   const income = cat.kind === "income";
 
   useEffect(() => { api(`/api/transactions?ym=${ym}&category=${cat.id}`).then((r) => setItems(r.items)); }, [ym, cat.id]);
 
-  const dates = occurrences(sched, ym);
+  const dates = parts?.length ? parts.map((p) => p.date) : occurrences(sched, ym);
+  const amtAt = (n) => (parts?.length ? Number(parts[n]?.amount) || 0 : sched?.amount || 0);
+  const startEdit = () => setEditDates((parts?.length ? parts : dates.map((d) => ({ date: d, amount: sched?.amount || "" }))).map((p) => ({ date: p.date, amount: String(p.amount || "") })));
   const expected = items ? matchExpected(dates, items, cat.kind) : [];
   const total = (items || []).reduce((s, t) => s + (income ? Number(t.amount) : -Number(t.amount)), 0);
 
@@ -36,24 +47,42 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
           <div className="card flat" style={{ padding: 12 }}><div className="small muted">{income ? "Received" : "Spent"}</div><b className="num" style={{ fontSize: 18 }}>{money(total, true)}</b></div>
         </div>
 
+        {editDates && (
+          <div className="card stack" style={{ gap: 8 }}>
+            <h3 style={{ margin: 0 }}>{cat.name} — dates this month</h3>
+            {editDates.map((p, j) => (
+              <div key={j} className="row" style={{ gap: 8 }}>
+                <input type="date" style={{ flex: 1 }} value={p.date} onChange={(e) => setEditDates(editDates.map((x, n) => (n === j ? { ...x, date: e.target.value } : x)))} />
+                <input style={{ width: 100, textAlign: "right" }} inputMode="decimal" placeholder="0.00" value={/^0+(\.0+)?$/.test(p.amount) ? "" : p.amount} onChange={(e) => setEditDates(editDates.map((x, n) => (n === j ? { ...x, amount: e.target.value.replace(/[^\d.]/g, "") } : x)))} />
+                <button className="icon-btn" aria-label="Remove this date" style={{ color: "var(--bad)" }} onClick={() => setEditDates(editDates.filter((_, n) => n !== j))}><Icon name="trash" size={15} /></button>
+              </div>
+            ))}
+            <button className="small link" style={{ textAlign: "left" }} onClick={() => setEditDates([...editDates, { date: "", amount: editDates[editDates.length - 1]?.amount || "" }])}>＋ Add a date</button>
+            <div className="row small"><b>Total</b><b className="num">{money(editDates.reduce((s, p) => s + (Number(p.amount) || 0), 0), true)}</b></div>
+            <div className="grid2">
+              <button className="btn ghost" onClick={() => setEditDates(null)}>Cancel</button>
+              <button className="btn" onClick={saveDates}>Save</button>
+            </div>
+          </div>
+        )}
         {/* schedule */}
-        {editing || (!sched && income && !dismissed && !cat.parts?.length) ? (
+        {editDates ? null : editing || (!sched && income && !dismissed && !parts?.length) ? (
           <ScheduleForm cat={cat} initial={sched} onSave={saveSched} onCancel={sched || !income ? () => setEditing(false) : null} income={income} />
         ) : sched ? (
           <div className="card">
             <div className="row" style={{ marginBottom: 8 }}>
               <h3 style={{ margin: 0 }}><Icon name="bell" size={13} /> {describe(sched)}{sched.amount ? ` · ${money(sched.amount, true)}` : ""}</h3>
-              <button className="small link" onClick={() => setEditing(true)}>Edit</button>
+              <span className="row" style={{ gap: 14 }}><button className="small link" onClick={startEdit}>✎ Edit dates</button><button className="small link" onClick={() => setEditing(true)}>Repeat</button></span>
             </div>
             {expected.length === 0 && <div className="small muted">Nothing scheduled this month.</div>}
-            {expected.map((e) => (
-              <div key={e.date} className="row" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
+            {expected.map((e, n) => (
+              <div key={e.date + n} className="row" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
                 <span>
                   <b style={{ fontWeight: 600 }}>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</b>
                   <div className="small muted">{e.status === "done" ? `${income ? "Received" : "Paid"} ${fmtDate(e.tx.date)}` : e.status === "missed" ? "Not seen yet" : "Expected"}</div>
                 </span>
                 <span className="row" style={{ gap: 8 }}>
-                  <b className="num">{money(e.tx ? Math.abs(e.tx.amount) : sched.amount || 0, true)}</b>
+                  <b className="num">{money(e.tx ? Math.abs(e.tx.amount) : amtAt(n), true)}</b>
                   <span className={"pill " + (e.status === "done" ? "open" : e.status === "missed" ? "warn" : "")}>{e.status === "done" ? "✓" : e.status === "missed" ? "!" : "•"}</span>
                 </span>
               </div>
@@ -65,15 +94,21 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
             <span><b>Is this a regular payment?</b><span className="small muted">Set how often and which day, and see each date this month.</span></span>
           </button>
         )}
+        {!editDates && !sched && !parts?.length && (
+          <button className="option" onClick={() => setEditDates([{ date: "", amount: planned ? String(planned) : "" }])}>
+            <span className="oi"><Icon name="plus" /></span>
+            <span><b>Add dates</b><span className="small muted">One-time or a few dates this month, each with its own amount.</span></span>
+          </button>
+        )}
 
-        {!sched && cat.parts?.length > 0 && items && (
+        {!editDates && !sched && parts?.length > 0 && items && (
           <div className="card">
-            <h3 style={{ margin: "0 0 8px" }}><Icon name="bell" size={13} /> Planned dates</h3>
-            {matchExpected(cat.parts.map((p) => p.date), items, cat.kind).map((e, n) => (
+            <div className="row" style={{ marginBottom: 8 }}><h3 style={{ margin: 0 }}><Icon name="bell" size={13} /> Planned dates</h3><button className="small link" onClick={startEdit}>✎ Edit dates</button></div>
+            {matchExpected(parts.map((p) => p.date), items, cat.kind).map((e, n) => (
               <div key={e.date + n} className="row" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
                 <span><b style={{ fontWeight: 600 }}>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</b>
                   <div className="small muted">{e.status === "done" ? `${income ? "Received" : "Paid"} ${fmtDate(e.tx.date)}` : e.status === "missed" ? "Not seen yet" : "Expected"}</div></span>
-                <span className="row" style={{ gap: 8 }}><b className="num">{money(e.tx ? Math.abs(e.tx.amount) : cat.parts[n].amount, true)}</b>
+                <span className="row" style={{ gap: 8 }}><b className="num">{money(e.tx ? Math.abs(e.tx.amount) : parts[n].amount, true)}</b>
                   <span className={"pill " + (e.status === "done" ? "open" : e.status === "missed" ? "warn" : "")}>{e.status === "done" ? "✓" : e.status === "missed" ? "!" : "•"}</span></span>
               </div>
             ))}
