@@ -52,6 +52,10 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
         <span className="oi"><Icon name="inbox" /></span>
         <span><b>Counted twice?</b><span className="small muted">Find duplicates and transfers between your accounts (card payments) so money counts once.</span></span>
       </button>
+      <button className="option" onClick={() => window.dispatchEvent(new Event("pp:import"))}>
+        <span className="oi"><Icon name="inbox" /></span>
+        <span><b>Bring in a past budget</b><span className="small muted">From EveryDollar, YNAB or a spreadsheet — upload the file or link a Google Sheet.</span></span>
+      </button>
       {request && <RequestSheet user={user} onClose={() => setRequest(false)} />}
       <div className="card">
         <h3>Color theme</h3>

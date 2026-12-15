@@ -194,7 +194,7 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
   return (
     <Sheet title="Transaction" onClose={onClose}>
       <div className="stack">
-        <div className="small muted">{fmtDate(tx.date)} · {tx.source === "bank" ? `From ${tx.account_name || "bank"}` : tx.source === "photo" ? "From statement photo" : tx.source === "cash" ? "Paid in cash" : "Added by hand"}</div>
+        <div className="small muted">{fmtDate(tx.date)} · {tx.source === "bank" ? `From ${tx.account_name || "bank"}` : tx.source === "photo" ? "From statement photo" : tx.source === "cash" ? "Paid in cash" : tx.source === "import" ? "Imported from a file" : "Added by hand"}</div>
         <div className="field"><label>Description</label><input value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
         <div className="grid2">
           <div className="field"><label>Amount</label><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} /></div>

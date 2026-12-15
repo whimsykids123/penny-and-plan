@@ -69,6 +69,7 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
           <p className="muted" style={{ margin: "6px 0 18px" }}>We'll suggest amounts based on what you actually spent in past months. You can adjust anything.</p>
           <button className="btn" onClick={() => setStarting(true)}>Start {name}</button>
           <button className="btn ghost" style={{ marginTop: 10 }} onClick={openHistory}><Icon name="inbox" size={18} /> Upload past statements first</button>
+          <button className="btn ghost" style={{ marginTop: 10 }} onClick={() => window.dispatchEvent(new Event("pp:import"))}><Icon name="inbox" size={18} /> Bring in from EveryDollar or a spreadsheet</button>
         </div>
         {starting && <StartSheet ym={ym} style={user.budget_style} onClose={() => setStarting(false)} onDone={() => { setStarting(false); refresh(); toast(`${name} started`); }} />}
       </div>
