@@ -161,6 +161,11 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
       <button className="btn secondary" onClick={() => setMainAdd(true)}><Icon name="plus" size={18} /> Add main category</button>
       {dnd.ghost}
       {timeline && <Timeline title={`${name} timeline`} onClose={() => setTimeline(false)} rows={[...inc, ...exp].flatMap((c) => c.parts?.length ? c.parts.map((p) => ({ date: p.date, name: c.name, amount: Number(p.amount), income: c.kind === "income" })) : [{ date: null, name: c.name, amount: c.planned, income: c.kind === "income" }])} />}
+      <button className="btn ghost" onClick={async () => {
+        if (!confirm(`Go back to setting up ${name}? Everything you entered stays filled in, and your transactions are kept.`)) return;
+        try { await api("/api/month/unstart", { body: { ym } }); setStarting(true); refresh(); }
+        catch (e) { toast(e.message); }
+      }}>↶ Undo start — back to editing</button>
       <button className="btn ghost" onClick={() => setClosing(true)}><Icon name="lock" size={18} /> Close {name}</button>
       {catEdit && <CategoryEditor cat={catEdit.cat} defaultGroup={catEdit.group} categories={data.categories} onClose={() => setCatEdit(null)} onSaved={() => { setCatEdit(null); refresh(); toast("Saved"); }} />}
       {groupEdit && <GroupEditor group={groupEdit} onClose={() => setGroupEdit(null)} onSaved={() => { setGroupEdit(null); refresh(); toast("Main category renamed"); }} />}
