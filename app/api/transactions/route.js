@@ -34,12 +34,13 @@ export const POST = handle(async (req) => {
   // one guesser for the whole batch; refreshed whenever the user's own pick teaches it something
   const cats = await categories(user.household_id);
   let guesser = await loadGuesser(user.household_id, cats);
+  const mine = new Set((await q(`SELECT id FROM accounts WHERE household_id=$1`, [user.household_id])).map((a) => a.id));
   for (const it of items) {
     if (!it.date || !it.description || it.amount === undefined || isNaN(Number(it.amount))) throw new HttpError(400, "Each transaction needs a date, description and amount");
     const r = await addTransaction(user.household_id, {
       date: it.date, description: String(it.description).slice(0, 200), amount: Number(it.amount),
       category_id: it.category_id ? Number(it.category_id) : undefined, guessed: !!it.guessed, guesser, source: it.source || "manual",
-      external_id: it.external_id || null, note: it.note || null,
+      external_id: it.external_id || null, note: it.note || null, account_id: mine.has(Number(it.account_id)) ? Number(it.account_id) : null,
     });
     if (r) { added++; if (r.needsReview) review++; }
     if (r && it.category_id && !it.guessed && items.length > 1) guesser = await loadGuesser(user.household_id, cats);

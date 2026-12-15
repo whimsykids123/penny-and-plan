@@ -9,7 +9,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
   const [dupeCount, setDupeCount] = useState(0);
   const [account, setAccount] = useState("");
   const [accounts, setAccounts] = useState([]);
-  useEffect(() => { api("/api/bank").then((r) => setAccounts(r.accounts || [])).catch(() => {}); }, []);
+  useEffect(() => { api("/api/accounts").then((r) => setAccounts(r.accounts || [])).catch(() => {}); }, []);
   useEffect(() => { api("/api/dupes").then((r) => setDupeCount(r.pairs.length)).catch(() => {}); }, [version]);
 
   useEffect(() => {
@@ -47,7 +47,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
         <select value={account} onChange={(e) => setAccount(e.target.value)}>
           <option value="">All accounts & cards</option>
           {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.last4 ? ` ••${a.last4}` : ""}</option>)}
-          <option value="photo">Statement uploads</option>
+          <option value="photo">Statement uploads (no card picked)</option>
           <option value="manual">Added by hand</option>
           {showCash && <option value="cash">Cash</option>}
         </select>

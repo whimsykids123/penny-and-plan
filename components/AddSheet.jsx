@@ -5,6 +5,7 @@ import { CatSelect } from "./Categories";
 import Mic from "./Mic";
 import { applyClarify, findCategory, CLARIFY_EXAMPLES } from "@/lib/clarify";
 import { descKey } from "@/lib/guess-core";
+import { readAccount, matchAccount } from "@/lib/detect-account";
 
 const WHY = { learned: "You picked this last time", history: "Guessed from your past entries", keyword: "Our best guess" };
 
@@ -133,6 +134,8 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
   const [saveState, setSaveState] = useState(""); // "", "saving", "saved"
   const timer = useRef(null);
   const loaded = useRef(false);
+  const [accounts, setAccounts] = useState([]);
+  useEffect(() => { api("/api/accounts").then((r) => setAccounts(r.accounts || [])).catch(() => {}); }, []);
 
   // look for an unfinished statement when this opens
   useEffect(() => {
@@ -157,10 +160,19 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
     try {
       setProgress("Loading reader…");
       let all = [], worker = null;
+      // each statement remembers which card/account it's from (read from the page, or asked)
+      const tag = (lines, text, f) => {
+        const read = readAccount(text);
+        const hit = matchAccount(read, accounts);
+        const batch = `${f.name}|${Date.now()}|${Math.random().toString(36).slice(2, 6)}`;
+        const account_id = hit ? String(hit.id) : read.last4 ? `new:${read.bank ? read.bank + (read.credit ? " card" : " account") : read.credit ? "Card" : "Account"}|${read.last4}|${read.credit ? 1 : 0}` : "";
+        return lines.map((r) => ({ ...r, batch, batchName: f.name, account_id, acctRead: !!account_id }));
+      };
       for (const f of files) {
         if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
           setProgress("Reading PDF…");
-          all = all.concat(parseStatement(await pdfText(f), ym));
+          const text = await pdfText(f);
+          all = all.concat(tag(parseStatement(text, ym), text, f));
           continue;
         }
         if (!worker) {
@@ -170,7 +182,7 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
           });
         }
         const { data } = await worker.recognize(f);
-        all = all.concat(parseStatement(data.text, ym));
+        all = all.concat(tag(parseStatement(data.text, ym), data.text, f));
       }
       if (worker) await worker.terminate();
       // guess every line's category first, from past entries
@@ -214,12 +226,22 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
     }));
   };
   async function save() {
-    const items = rows.filter((r) => r.include && r.description && Number(r.amount)).map((r) => ({
-      date: r.date, description: r.description, amount: (r.dir === "in" ? 1 : -1) * Number(r.amount), category_id: r.category_id || undefined, guessed: r.category_id && r.guessed ? true : undefined, source: "photo", note: r.note || undefined,
-    }));
-    if (!items.length) return setErr("Nothing selected");
+    const picked = rows.filter((r) => r.include && r.description && Number(r.amount));
+    if (!picked.length) return setErr("Nothing selected");
+    if (picked.some((r) => r.batch && !r.account_id)) { setErr("Pick which card or account each statement is from (or \"Not sure\")."); document.querySelector(".acct-pick")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     setSaving(true);
     try {
+      // make any new cards/accounts first
+      const made = {};
+      for (const v of [...new Set(picked.map((r) => r.account_id).filter((v) => String(v).startsWith("new:")))]) {
+        const [name, last4, credit] = v.slice(4).split("|");
+        const a = await api("/api/accounts", { body: { name: last4 ? `${name} ••${last4}` : name, last4, credit: credit === "1" } });
+        made[v] = a.id;
+      }
+      const acct = (v) => (made[v] || (v && v !== "none" && !String(v).startsWith("new:") ? Number(v) : undefined));
+      const items = picked.map((r) => ({
+        date: r.date, description: r.description, amount: (r.dir === "in" ? 1 : -1) * Number(r.amount), category_id: r.category_id || undefined, guessed: r.category_id && r.guessed ? true : undefined, source: "photo", note: r.note || undefined, account_id: acct(r.account_id),
+      }));
       const r = await api("/api/transactions", { body: { items } });
       clearTimeout(timer.current);
       await api("/api/draft", { method: "DELETE" }).catch(() => {});
@@ -272,6 +294,7 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
             <div className="banner warn"><Icon name="inbox" /><span className="grow"><b>{rows.filter((r) => r.dupe).length} line{rows.filter((r) => r.dupe).length === 1 ? " is" : "s are"} already in the app</b> (from your bank feed or an earlier upload). We unchecked {rows.filter((r) => r.dupe).length === 1 ? "it" : "them"} so nothing is counted twice.</span>
               <button className="small link" onClick={() => setRows(rows.filter((r) => !r.dupe))}>Hide them</button></div>
           )}
+          <AccountPick rows={rows} setRows={setRows} accounts={accounts} />
           <Clarify rows={rows} setRows={setRows} categories={categories} aiOn={aiOn} />
           {rows.map((r, i) => (
             <div key={i} className="card stack" style={{ padding: 12, opacity: r.include ? 1 : 0.5 }}>
@@ -312,6 +335,50 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
 }
 
 const fmtDateShort = (d) => new Date(String(d).slice(0, 10) + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+// ---------- which card / account each statement is from ----------
+function AccountPick({ rows, setRows, accounts }) {
+  const batches = [...new Map(rows.filter((r) => r.batch).map((r) => [r.batch, r])).values()];
+  const [adding, setAdding] = useState(null); // batch getting a new card typed in
+  const [nw, setNw] = useState({ name: "", last4: "" });
+  if (!batches.length) return null;
+  const setAcct = (batch, v) => setRows(rows.map((r) => (r.batch === batch ? { ...r, account_id: v, acctRead: false } : r)));
+  const label = (v) => { const [n, l4] = v.slice(4).split("|"); return `${n}${l4 ? ` ••${l4}` : ""} (new)`; };
+  return (
+    <div className="card stack acct-pick" style={{ padding: 12, gap: 10 }}>
+      <b>Which card or account?</b>
+      {batches.map((b) => {
+        const v = b.account_id || "";
+        const missing = !v;
+        return (
+          <div key={b.batch} className="stack" style={{ gap: 6 }}>
+            {batches.length > 1 && <span className="small muted">{b.batchName}</span>}
+            <select value={v} style={missing ? { borderColor: "var(--accent)" } : {}} onChange={(e) => {
+              if (e.target.value === "__new") { setAdding(b.batch); setNw({ name: "", last4: "" }); return; }
+              setAcct(b.batch, e.target.value);
+            }}>
+              <option value="">Choose…</option>
+              {accounts.map((a) => <option key={a.id} value={String(a.id)}>{a.name}{a.last4 && !a.name.includes(a.last4) ? ` ••${a.last4}` : ""}</option>)}
+              {String(v).startsWith("new:") && <option value={v}>{label(v)}</option>}
+              <option value="__new">＋ New card or account…</option>
+              <option value="none">Not sure</option>
+            </select>
+            {adding === b.batch && (
+              <div className="row" style={{ gap: 6 }}>
+                <input style={{ flex: 1 }} placeholder="Name (e.g. Chase Freedom)" value={nw.name} onChange={(e) => setNw({ ...nw, name: e.target.value })} />
+                <input style={{ width: 80 }} inputMode="numeric" placeholder="Last 4" value={nw.last4} onChange={(e) => setNw({ ...nw, last4: e.target.value.replace(/\D/g, "").slice(0, 4) })} />
+                <button className="btn sm" disabled={!nw.name.trim()} onClick={() => { setAcct(b.batch, `new:${nw.name.trim()}|${nw.last4}|0`); setAdding(null); }}>Add</button>
+              </div>
+            )}
+            <span className="small" style={{ color: missing ? "var(--accent)" : "var(--muted)", fontWeight: missing ? 700 : 500 }}>
+              {missing ? "We couldn't tell from the statement — please pick one." : b.acctRead ? "✓ Read from the statement. Change it if it's wrong." : ""}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 // ---------- clarify box (type or talk) ----------
 function Clarify({ rows, setRows, categories, aiOn }) {
