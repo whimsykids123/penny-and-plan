@@ -12,6 +12,31 @@ export function CatOptions({ categories }) {
   ));
 }
 
+// ▲ ▼ buttons for one line; moveLine swaps it with its neighbor inside its main category and saves the new order
+export function MoveArrows({ name, first, last, onMove }) {
+  const b = (dis) => ({ opacity: dis ? 0.3 : 1, width: 34, height: 34 });
+  return (
+    <span className="row" style={{ gap: 6 }}>
+      <button className="icon-btn" aria-label={`Move ${name} up`} disabled={first} style={b(first)} onClick={() => onMove(-1)}>▲</button>
+      <button className="icon-btn" aria-label={`Move ${name} down`} disabled={last} style={b(last)} onClick={() => onMove(1)}>▼</button>
+    </span>
+  );
+}
+export function moveLine(all, id, d) {
+  const c = all.find((x) => x.id === id);
+  const ids = all.filter((x) => x.grp === c.grp).map((x) => x.id);
+  const i = ids.indexOf(id), j = i + d;
+  if (j < 0 || j >= ids.length) return null;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  api("/api/categories", { method: "PATCH", body: { order: ids } }).then(catsChanged).catch(() => {});
+  // the whole list in its new order
+  const others = all.filter((x) => x.grp !== c.grp);
+  const firstAt = all.findIndex((x) => x.grp === c.grp);
+  const moved = ids.map((k) => all.find((x) => x.id === k));
+  const out = [...others]; out.splice(all.slice(0, firstAt).filter((x) => x.grp !== c.grp).length, 0, ...moved);
+  return out;
+}
+
 // A category picker with "+ New category…" at the bottom
 export function CatSelect({ value, onChange, categories, empty = "Choose category…", style, filter }) {
   const [adding, setAdding] = useState(false);

@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, money, monthLabel, Icon, Sheet, Donut, fmtDate } from "./ui";
 import CategorySheet from "./CategorySheet";
-import { CategoryEditor, GroupEditor, MainCategoryEditor } from "./Categories";
+import { CategoryEditor, GroupEditor, MainCategoryEditor, MoveArrows, moveLine } from "./Categories";
 import { describe, occurrences } from "@/lib/schedule";
 
 export default function Budget({ openHistory, openStatement, ym, data, user, theme, refresh, toast, goTo, openTx }) {
@@ -224,6 +224,8 @@ function EditPlanned({ ym, cat, onClose, onDone }) {
   );
 }
 
+const ON = { background: "var(--primary)", color: "var(--surface)", borderColor: "var(--primary)" };
+
 export function StartSheet({ ym, style, onClose, onDone }) {
   const [items, setItems] = useState(null);
   const [vals, setVals] = useState({});
@@ -231,14 +233,50 @@ export function StartSheet({ ym, style, onClose, onDone }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [reps, setReps] = useState({});
+  const [ordering, setOrdering] = useState(null); // main category being reordered
+  const [saveState, setSaveState] = useState("");
+  const loaded = useRef(false), timer = useRef(null); // category id → { freq, weekday, anchor, amount, open }
   const { name } = monthLabel(ym);
   useEffect(() => {
-    api(`/api/month/suggest?ym=${ym}`).then((r) => {
+    Promise.all([api(`/api/month/suggest?ym=${ym}`), api(`/api/month/draft?ym=${ym}`).catch(() => ({}))]).then(([r, d]) => {
       setItems(r.items);
-      setVals(Object.fromEntries(r.items.map((i) => [i.id, String(i.suggested || "")])));
-      setParts(Object.fromEntries(r.items.filter((i) => i.parts?.length).map((i) => [i.id, i.parts.map((p) => ({ date: p.date, amount: String(p.amount) }))])));
+      const saved = d.draft?.data;
+      if (saved) {
+        // pick up where you left off (lines added since then start at their suggestion)
+        setVals({ ...Object.fromEntries(r.items.map((i) => [i.id, String(i.suggested || "")])), ...saved.vals });
+        setParts(saved.parts || {}); setReps(saved.reps || {});
+        setSaveState("restored");
+      } else {
+        setVals(Object.fromEntries(r.items.map((i) => [i.id, String(i.suggested || "")])));
+        setParts(Object.fromEntries(r.items.filter((i) => i.parts?.length).map((i) => [i.id, i.parts.map((p) => ({ date: p.date, amount: String(p.amount) }))])));
+        setReps(Object.fromEntries(r.items.filter((i) => ["weekly", "biweekly"].includes(i.sched?.freq)).map((i) => [i.id, { freq: i.sched.freq, weekday: i.sched.weekday ?? 5, anchor: i.sched.anchor, amount: String(i.sched.amount || "") }])));
+      }
+      setTimeout(() => { loaded.current = true; }, 0);
     }).catch((e) => setErr(e.message));
   }, [ym]);
+  // save every change (half a second after you stop typing), so leaving doesn't lose anything
+  useEffect(() => {
+    if (!loaded.current) return;
+    setSaveState("saving");
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      api("/api/month/draft", { method: "PUT", body: { ym, data: { vals, parts, reps } } }).then(() => setSaveState("saved")).catch(() => setSaveState(""));
+    }, 500);
+    return () => clearTimeout(timer.current);
+  }, [vals, parts, reps]);
+  async function startOver() {
+    if (!confirm("Throw away your changes and go back to the suggestions?")) return;
+    clearTimeout(timer.current); loaded.current = false;
+    await api(`/api/month/draft?ym=${ym}`, { method: "DELETE" }).catch(() => {});
+    setItems(null); setSaveState("");
+    const r = await api(`/api/month/suggest?ym=${ym}`);
+    setItems(r.items);
+    setVals(Object.fromEntries(r.items.map((i) => [i.id, String(i.suggested || "")])));
+    setParts(Object.fromEntries(r.items.filter((i) => i.parts?.length).map((i) => [i.id, i.parts.map((p) => ({ date: p.date, amount: String(p.amount) }))])));
+    setReps({});
+    setTimeout(() => { loaded.current = true; }, 0);
+  }
   const r2 = (n) => Math.round(n * 100) / 100;
   const total = (id) => (parts[id] ? r2(parts[id].reduce((s, p) => s + (Number(p.amount) || 0), 0)) : Number(vals[id]) || 0);
   const sum = (kind) => (items || []).filter((i) => i.kind === kind).reduce((s, i) => s + total(i.id), 0);
@@ -255,11 +293,21 @@ export function StartSheet({ ym, style, onClose, onDone }) {
     if (list) return setParts({ ...parts, [id]: [...list, { date: "", amount: "" }] });
     setParts({ ...parts, [id]: [{ date: `${ym}-01`, amount: vals[id] || "" }] }); // start a breakdown with the current amount
   }
+  // the first two dates this month for a weekday — for "every 2 weeks", pick which one starts it
+  const firstTwo = (wd) => { const out = []; for (let d = 1; d <= 14; d++) { const dt = new Date(`${ym}-${String(d).padStart(2, "0")}T12:00:00`); if (dt.getDay() === Number(wd)) out.push(`${ym}-${String(d).padStart(2, "0")}`); } return out; };
+  function setRep(id, change) {
+    const cur = { freq: "weekly", weekday: 5, amount: "", ...reps[id], ...change };
+    if (cur.freq === "biweekly" && (!cur.anchor || new Date(cur.anchor + "T12:00:00").getDay() !== Number(cur.weekday))) cur.anchor = firstTwo(cur.weekday)[0];
+    const dates = occurrences({ freq: cur.freq, weekday: Number(cur.weekday), anchor: cur.anchor }, ym);
+    setReps({ ...reps, [id]: cur });
+    setParts({ ...parts, [id]: dates.map((date) => ({ date, amount: cur.amount })) });
+  }
+  function stopRep(id) { const r = { ...reps }; delete r[id]; setReps(r); }
   async function go() {
     setBusy(true); setErr("");
     const amounts = Object.fromEntries(items.map((i) => [i.id, total(i.id)]));
     if (Object.values(parts).some((list) => list.some((p) => Number(p.amount) && !p.date))) { setErr("Pick a date for every amount"); setBusy(false); return; }
-    try { await api("/api/month/start", { body: { ym, amounts, parts } }); onDone(); }
+    try { await api("/api/month/start", { body: { ym, amounts, parts, repeats: reps } }); onDone(); }
     catch (e) { setErr(e.message); setBusy(false); }
   }
   const groups = items ? [...new Set(items.map((i) => i.grp))] : [];
@@ -267,11 +315,25 @@ export function StartSheet({ ym, style, onClose, onDone }) {
     <Sheet title={`Start ${name}`} onClose={onClose}>
       {!items ? <div className="empty"><span className="spin" /></div> : (
         <div className="stack">
-          <div className="banner"><Icon name="sparkle" /><span className="grow">Suggested from your past spending, broken out by date. Change any date or amount.</span></div>
+          {saveState === "restored" ? (
+            <div className="banner good"><Icon name="check" /><span className="grow">Picked up where you left off.</span><button className="small link" onClick={startOver}>Start over</button></div>
+          ) : (
+            <div className="banner"><Icon name="sparkle" /><span className="grow">Suggested from your past spending, broken out by date. Change any date or amount.</span></div>
+          )}
+          {(saveState === "saving" || saveState === "saved") && <div className="row small muted"><button className="small link" onClick={startOver}>Start over</button><span>{saveState === "saving" ? "Saving…" : "✓ Saved — you can leave and come back"}</span></div>}
           {groups.map((g) => (
             <div key={g} className="card">
-              <h3>{g}</h3>
-              {items.filter((i) => i.grp === g).map((i) => (
+              <div className="row" style={{ marginBottom: 6 }}>
+                <h3 style={{ margin: 0 }}>{g}</h3>
+                {items.filter((i) => i.grp === g).length > 1 && <button className="small link" style={ordering === g ? { color: "var(--good)" } : {}} onClick={() => setOrdering(ordering === g ? null : g)}>{ordering === g ? "✓ Done" : "⇅ Reorder"}</button>}
+              </div>
+              {ordering === g && items.filter((i) => i.grp === g).map((i, n, arr) => (
+                <div key={i.id} className="row" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
+                  <b style={{ fontWeight: 600 }}>{i.name}</b>
+                  <MoveArrows name={i.name} first={n === 0} last={n === arr.length - 1} onMove={(d) => { const next = moveLine(items, i.id, d); if (next) setItems(next); }} />
+                </div>
+              ))}
+              {ordering !== g && items.filter((i) => i.grp === g).map((i) => (
                 <div key={i.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line)" }}>
                   <div className="row">
                     <span style={{ flex: 1 }}><b style={{ fontWeight: 600 }}>{i.name}</b><div className="small muted">{i.basis}</div></span>
@@ -287,7 +349,38 @@ export function StartSheet({ ym, style, onClose, onDone }) {
                       <button className="icon-btn" aria-label="Remove date" onClick={() => removePart(i.id, j)}><Icon name="x" size={14} /></button>
                     </div>
                   ))}
-                  <button className="small link" style={{ marginTop: 6 }} onClick={() => addPart(i.id)}>{parts[i.id] ? "+ Add another date" : "+ Break out by date"}</button>
+                  {reps[i.id]?.open && (
+                    <div className="card flat stack" style={{ padding: 10, marginTop: 8, gap: 8 }}>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {[["weekly", "Weekly"], ["biweekly", "Every 2 weeks"]].map(([k, l]) => (
+                          <button key={k} className="chip" style={reps[i.id].freq === k ? ON : {}} onClick={() => setRep(i.id, { freq: k })}>{l}</button>
+                        ))}
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, n) => (
+                          <button key={d} className="chip" style={Number(reps[i.id].weekday) === n ? ON : {}} onClick={() => setRep(i.id, { weekday: n })}>{d}</button>
+                        ))}
+                      </div>
+                      {reps[i.id].freq === "biweekly" && (
+                        <div className="row" style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
+                          <span className="small muted">First one this month:</span>
+                          {firstTwo(reps[i.id].weekday).map((d) => (
+                            <button key={d} className="chip" style={reps[i.id].anchor === d ? ON : {}} onClick={() => setRep(i.id, { anchor: d })}>{fmtDate(d)}</button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="row" style={{ gap: 8 }}>
+                        <span className="small muted" style={{ flex: 1 }}>Amount each time</span>
+                        <input style={{ width: 110, textAlign: "right" }} inputMode="decimal" placeholder="0" value={reps[i.id].amount} onChange={(e) => setRep(i.id, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
+                      </div>
+                      <div className="small muted">We'll remember this for next month too. You can still change any date or amount above.</div>
+                      <button className="small link" style={{ alignSelf: "flex-start" }} onClick={() => setReps({ ...reps, [i.id]: { ...reps[i.id], open: false } })}>✓ Done</button>
+                    </div>
+                  )}
+                  <div className="row" style={{ justifyContent: "flex-start", gap: 16, marginTop: 6 }}>
+                    <button className="small link" onClick={() => addPart(i.id)}>{parts[i.id] ? "+ Add another date" : "+ Break out by date"}</button>
+                    {!reps[i.id]?.open && <button className="small link" onClick={() => reps[i.id] ? setReps({ ...reps, [i.id]: { ...reps[i.id], open: true } }) : setRep(i.id, { open: true, amount: parts[i.id]?.[0]?.amount || vals[i.id] || "" })}>↻ {reps[i.id] ? (reps[i.id].freq === "weekly" ? "Weekly" : "Every 2 weeks") + " on " + ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][reps[i.id].weekday] : "Weekly / every 2 weeks"}</button>}
+                  </div>
                 </div>
               ))}
             </div>

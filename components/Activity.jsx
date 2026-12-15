@@ -7,13 +7,16 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
   const [items, setItems] = useState(null);
   const [q, setQ] = useState("");
   const [dupeCount, setDupeCount] = useState(0);
+  const [account, setAccount] = useState("");
+  const [accounts, setAccounts] = useState([]);
+  useEffect(() => { api("/api/bank").then((r) => setAccounts(r.accounts || [])).catch(() => {}); }, []);
   useEffect(() => { api("/api/dupes").then((r) => setDupeCount(r.pairs.length)).catch(() => {}); }, [version]);
 
   useEffect(() => {
     setItems(null);
-    const url = filter === "review" ? "/api/transactions?view=review" : `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&uncategorized=1" : filter === "cash" ? "&cash=1" : ""}`;
+    const url = filter === "review" ? "/api/transactions?view=review" : `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&uncategorized=1" : filter === "cash" ? "&cash=1" : ""}${account ? `&account=${account}` : ""}`;
     api(url).then((r) => setItems(r.items)).catch(() => setItems([]));
-  }, [ym, filter, version]);
+  }, [ym, filter, version, account]);
 
   const catName = (id) => categories.find((c) => c.id === id)?.name;
   const shown = (items || []).filter((t) => !q || t.description.toLowerCase().includes(q.toLowerCase()));
@@ -39,6 +42,15 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
         <button className="banner" style={{ width: "100%", textAlign: "left" }} onClick={() => window.dispatchEvent(new Event("pp:dupes"))}>
           <Icon name="inbox" /><span className="grow"><b>{dupeCount} possible duplicate{dupeCount === 1 ? "" : "s"}</b> — the same purchase came in twice. Tap to review and remove.</span><Icon name="chevR" size={16} />
         </button>
+      )}
+      {filter !== "review" && (
+        <select value={account} onChange={(e) => setAccount(e.target.value)}>
+          <option value="">All accounts & cards</option>
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.last4 ? ` ••${a.last4}` : ""}</option>)}
+          <option value="photo">Statement uploads</option>
+          <option value="manual">Added by hand</option>
+          {showCash && <option value="cash">Cash</option>}
+        </select>
       )}
       {filter !== "review" && <input placeholder="Search transactions" value={q} onChange={(e) => setQ(e.target.value)} />}
       {filter === "review" && (

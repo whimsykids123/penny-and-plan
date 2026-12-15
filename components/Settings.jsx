@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, money, Icon, fmtDate } from "./ui";
 import { THEMES } from "@/lib/themes";
-import { CategoryEditor, GroupEditor, MainCategoryEditor } from "./Categories";
+import { CategoryEditor, GroupEditor, MainCategoryEditor, MoveArrows, moveLine } from "./Categories";
 import Customize from "./Customize";
 import RequestSheet from "./Request";
 
@@ -98,9 +98,9 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
         {groups.map((g) => (
           <div key={g}>
             <div className="row" style={{ margin: "6px 0" }}><span className="small muted" style={{ fontWeight: 700 }}>{g}</span><span className="row" style={{ gap: 12 }}><button className="small link" onClick={() => setCatEdit({ group: g })}>＋ Add</button><button className="small link" onClick={() => setGroupEdit(g)}>Rename</button></span></div>
-            {categories.filter((c) => c.grp === g).map((c) => (
-              <div key={c.id} className="row" style={{ padding: "6px 0" }}>
-                <span>{c.name}</span>
+            {categories.filter((c) => c.grp === g).map((c, i, arr) => (
+              <div key={c.id} className="row" style={{ padding: "6px 0", gap: 8 }}>
+                <span className="row" style={{ gap: 10, justifyContent: "flex-start", flex: 1 }}><MoveArrows name={c.name} first={i === 0} last={i === arr.length - 1} onMove={(d) => moveLine(categories, c.id, d)} /><span>{c.name}</span></span>
                 <span className="row" style={{ gap: 12 }}><button className="small link" onClick={() => setCatEdit({ cat: c })}>Edit</button><button className="small link" style={{ color: "var(--bad)" }} onClick={() => removeCat(c)}>Remove</button></span>
               </div>
             ))}
