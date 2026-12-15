@@ -27,11 +27,12 @@ export default function AddSheet({ ym, categories, initial, onClose, onDone, toa
   );
 }
 
-function Manual({ categories, onDone, toast }) {
-  const [f, setF] = useState({ date: todayIso(), description: "", amount: "", dir: "out", category_id: "", cash: false });
+// preset: start with these filled in (used from a budget line: its category, a date and amount)
+export function Manual({ categories, onDone, toast, preset }) {
+  const [f, setF] = useState({ date: todayIso(), description: "", amount: "", dir: "out", category_id: "", cash: false, ...(preset || {}) });
   const [err, setErr] = useState("");
   const [guess, setGuess] = useState(null); // the app's guess, shown before saving
-  const touched = useRef(false);            // true once the user picks a category themselves
+  const touched = useRef(!!preset?.category_id); // true once a category is picked (no guessing over it)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   // guess the category while they type, from their past entries
   useEffect(() => {

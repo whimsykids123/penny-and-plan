@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, todayIso } from "./ui";
 import TxRow from "./TxRow";
+import { Manual } from "./AddSheet";
 import { DAYS, FREQS, occurrences, describe, matchExpected, ord } from "@/lib/schedule";
 
 // Tap a budget line: schedule (how often / which day), expected dates, and every transaction with its date
@@ -13,6 +14,15 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
   const [planned, setPlannedLocal] = useState(cat.planned);
   const [parts, setPartsLocal] = useState(cat.parts || null); // this month's dates and amounts
   const [editDates, setEditDates] = useState(null); // rows being edited
+  const [addTx, setAddTx] = useState(null); // a transaction being added to this line
+  const [allCats, setAllCats] = useState(null);
+  const loadTx = () => api(`/api/transactions?ym=${ym}&category=${cat.id}`).then((r) => setItems(r.items));
+  function openAdd(date, amount) {
+    api("/api/categories").then((r) => setAllCats(r.items)).catch(() => setAllCats([cat]));
+    const today = todayIso();
+    setAddTx({ category_id: String(cat.id), dir: income ? "in" : "out", description: cat.name, cash: /cash/i.test(cat.name),
+      date: date || (today.slice(0, 7) === ym ? today : `${ym}-01`), amount: amount ? String(Math.abs(amount)) : "" });
+  }
   async function saveDates() {
     if (editDates.some((p) => Number(p.amount) && !p.date)) return toast("Pick a date for every amount");
     try {
@@ -22,7 +32,7 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
   }
   const income = cat.kind === "income";
 
-  useEffect(() => { api(`/api/transactions?ym=${ym}&category=${cat.id}`).then((r) => setItems(r.items)); }, [ym, cat.id]);
+  useEffect(() => { loadTx(); }, [ym, cat.id]);
 
   const dates = parts?.length ? parts.map((p) => p.date) : occurrences(sched, ym);
   const amtAt = (n) => (parts?.length ? Number(parts[n]?.amount) || 0 : sched?.amount || 0);
@@ -76,10 +86,10 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
             </div>
             {expected.length === 0 && <div className="small muted">Nothing scheduled this month.</div>}
             {expected.map((e, n) => (
-              <div key={e.date + n} className="row" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
+              <div key={e.date + n} className="row" role={e.status !== "done" ? "button" : undefined} onClick={e.status !== "done" ? () => openAdd(e.date, amtAt(n)) : undefined} style={{ padding: "8px 0", borderTop: "1px solid var(--line)", cursor: e.status !== "done" ? "pointer" : undefined }}>
                 <span>
                   <b style={{ fontWeight: 600 }}>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</b>
-                  <div className="small muted">{e.status === "done" ? `${income ? "Received" : "Paid"} ${fmtDate(e.tx.date)}` : e.status === "missed" ? "Not seen yet" : "Expected"}</div>
+                  <div className="small muted">{e.status === "done" ? `${income ? "Received" : "Paid"} ${fmtDate(e.tx.date)}` : e.status === "missed" ? `Not seen yet · tap to add` : `Expected · tap to add`}</div>
                 </span>
                 <span className="row" style={{ gap: 8 }}>
                   <b className="num">{money(e.tx ? Math.abs(e.tx.amount) : amtAt(n), true)}</b>
@@ -105,9 +115,9 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
           <div className="card">
             <div className="row" style={{ marginBottom: 8 }}><h3 style={{ margin: 0 }}><Icon name="bell" size={13} /> Planned dates</h3><button className="small link" onClick={startEdit}>✎ Edit dates</button></div>
             {matchExpected(parts.map((p) => p.date), items, cat.kind).map((e, n) => (
-              <div key={e.date + n} className="row" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
+              <div key={e.date + n} className="row" role={e.status !== "done" ? "button" : undefined} onClick={e.status !== "done" ? () => openAdd(e.date, parts[n].amount) : undefined} style={{ padding: "8px 0", borderTop: "1px solid var(--line)", cursor: e.status !== "done" ? "pointer" : undefined }}>
                 <span><b style={{ fontWeight: 600 }}>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</b>
-                  <div className="small muted">{e.status === "done" ? `${income ? "Received" : "Paid"} ${fmtDate(e.tx.date)}` : e.status === "missed" ? "Not seen yet" : "Expected"}</div></span>
+                  <div className="small muted">{e.status === "done" ? `${income ? "Received" : "Paid"} ${fmtDate(e.tx.date)}` : e.status === "missed" ? `Not seen yet · tap to add` : `Expected · tap to add`}</div></span>
                 <span className="row" style={{ gap: 8 }}><b className="num">{money(e.tx ? Math.abs(e.tx.amount) : parts[n].amount, true)}</b>
                   <span className={"pill " + (e.status === "done" ? "open" : e.status === "missed" ? "warn" : "")}>{e.status === "done" ? "✓" : e.status === "missed" ? "!" : "•"}</span></span>
               </div>
@@ -117,12 +127,17 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
 
         {/* every transaction, by date */}
         <div className="card">
-          <h3>Transactions</h3>
+          <div className="row" style={{ marginBottom: 8 }}><h3 style={{ margin: 0 }}>Transactions</h3><button className="small link" onClick={() => openAdd()}>＋ Add transaction</button></div>
           {!items && <span className="spin" />}
           {items && items.length === 0 && <div className="empty">No transactions yet.</div>}
           {items && items.map((t) => <TxRow key={t.id} t={t} categories={[cat]} onOpen={(x) => { onClose(); openTx(x); }} />)}
         </div>
       </div>
+      {addTx && (
+        <Sheet title={`Add to ${cat.name}`} onClose={() => setAddTx(null)}>
+          {allCats ? <Manual categories={allCats} preset={addTx} toast={toast} onDone={() => { setAddTx(null); loadTx(); refresh(); }} /> : <div className="empty"><span className="spin" /></div>}
+        </Sheet>
+      )}
     </Sheet>
   );
 }
