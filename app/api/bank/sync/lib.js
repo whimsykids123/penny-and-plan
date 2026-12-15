@@ -1,6 +1,7 @@
 import { loadGuesser } from "@/lib/guess";
 import { q, one } from "@/lib/db";
 import { plaid, categoryHint } from "@/lib/plaid";
+import { looksLikeMove, targetOf } from "@/lib/transfers";
 import { addTransaction, monthStatus, categories } from "@/lib/budget";
 
 export async function syncLink(hh, link) {
@@ -64,8 +65,37 @@ async function editableMonthsWhere(hh) {
 export async function excludeAccount(hh, accountId) {
   await q(`UPDATE accounts SET excluded=true WHERE id=$1 AND household_id=$2`, [accountId, hh]);
   const closed = await editableMonthsWhere(hh);
+  const orphans = await findOrphanTransfers(hh, accountId, closed);
   const r = await q(`DELETE FROM transactions WHERE household_id=$1 AND account_id=$2 AND (needs_review OR NOT (ym = ANY($3))) RETURNING id`, [hh, accountId, closed]);
-  return { removed: r.length };
+  return { removed: r.length, orphans };
+}
+
+// Transfers between this account and your other accounts that were set as "Transfers" (not counted)
+// because both sides were in the app. With this account gone, the other side may need to count.
+async function findOrphanTransfers(hh, accountId, closed) {
+  const acc = await q(`SELECT a.id, a.name, a.type, a.last4, l.institution FROM accounts a LEFT JOIN bank_links l ON l.id=a.link_id WHERE a.household_id=$1`, [hh]);
+  const me = acc.find((a) => a.id === accountId);
+  if (!me) return [];
+  const open = (t) => t.needs_review || !closed.includes(t.ym);
+  const mine = (await q(`SELECT id, date, amount, ym, needs_review FROM transactions WHERE household_id=$1 AND account_id=$2`, [hh, accountId])).filter(open);
+  const others = (await q(`SELECT t.id, t.date, t.amount, t.ym, t.needs_review, t.description, t.category_id, a.name AS account_name, c.kind AS cat_kind
+    FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN categories c ON c.id=t.category_id
+    WHERE t.household_id=$1 AND t.account_id<>$2 AND NOT a.excluded`, [hh, accountId])).filter(open);
+  const cents = (n) => Math.round(Math.abs(Number(n)) * 100);
+  const days = (a, b) => Math.abs(Date.parse(String(a).slice(0, 10)) - Date.parse(String(b).slice(0, 10))) / 86400000;
+  const out = new Map();
+  // 1) the matching other side: same amount, opposite direction, within 5 days
+  for (const m of mine) {
+    const hit = others.find((o) => !out.has(o.id) && cents(o.amount) === cents(m.amount) && Math.sign(o.amount) !== Math.sign(m.amount) && days(o.date, m.date) <= 5 && (o.cat_kind === "transfer" || looksLikeMove(o.description)));
+    if (hit) out.set(hit.id, hit);
+  }
+  // 2) anything whose description points at this account ("…to SAV 1234", "Fidelity")
+  for (const o of others) {
+    if (out.has(o.id) || !(o.cat_kind === "transfer" || looksLikeMove(o.description))) continue;
+    if (targetOf(o.description, acc, null)?.id === accountId) out.set(o.id, o);
+  }
+  return [...out.values()].sort((a, b) => (String(a.date) < String(b.date) ? -1 : 1))
+    .map((o) => ({ id: o.id, date: String(o.date).slice(0, 10), description: o.description, amount: Number(o.amount), category_id: o.category_id, cat_kind: o.cat_kind, account_name: o.account_name, to: me.name }));
 }
 
 // Bring an account back: turn it on and re-import its transactions for every month that isn't closed

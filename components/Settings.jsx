@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, money, Icon, fmtDate } from "./ui";
 import { THEMES } from "@/lib/themes";
 import { CategoryEditor, GroupEditor, MainCategoryEditor, catsChanged } from "./Categories";
+import OrphanSheet from "./Orphans";
 import { useDrag, applyLineDrop, saveLineDrop, applyGroupDrop } from "./Drag";
 import Customize from "./Customize";
 import RequestSheet from "./Request";
@@ -28,6 +29,7 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
   const [request, setRequest] = useState(false);
 
   const [busyAcc, setBusyAcc] = useState(null);
+  const [orphans, setOrphans] = useState(null); // { items, account } transfers that may need to count now
   async function toggleAccount(a) {
     const off = !a.excluded;
     if (off && !confirm(`Stop bringing in ${a.name}${a.last4 ? ` ••${a.last4}` : ""}?\n\nIts transactions will be removed from every month that isn't closed.`)) return;
@@ -35,6 +37,7 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
     try {
       const r = await api("/api/bank", { method: "PATCH", body: { id: a.id, include: off ? false : true } });
       toast(off ? `${a.name} turned off · ${r.removed} transactions removed` : `${a.name} turned on · ${r.added} transactions brought in`);
+      if (off && r.orphans?.length) setOrphans({ items: r.orphans, account: a.name });
       loadBank(); refresh();
     } catch (e) { toast(e.message); }
     setBusyAcc(null);
@@ -125,6 +128,7 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
             const rm = confirm(`Also remove ${inst}'s transactions from every month that isn't closed?\n\nOK = remove them · Cancel = keep them`);
             const r = await api(`/api/bank/${id}${rm ? "?removeTx=1" : ""}`, { method: "DELETE" }).catch((e) => toast(e.message));
             loadBank(); refresh(); if (r) toast(rm ? `Disconnected · ${r.removed} transactions removed` : "Disconnected");
+            if (rm && r?.orphans?.length) setOrphans({ items: r.orphans, account: inst });
           }}>Disconnect {inst}</button>
         ))}
       </div>
@@ -150,6 +154,7 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
         <button className="btn sm secondary" style={{ width: "100%" }} onClick={addCat}><Icon name="plus" size={16} /> Add category</button>
         <button className="btn sm ghost" style={{ width: "100%" }} onClick={() => setMainAdd(true)}><Icon name="plus" size={16} /> Add main category</button>
         {dnd.ghost}
+        {orphans && <OrphanSheet items={orphans.items} account={orphans.account} categories={categories} toast={toast} onClose={() => setOrphans(null)} onDone={() => { setOrphans(null); refresh(); }} />}
         {catEdit && <CategoryEditor cat={catEdit.cat} defaultGroup={catEdit.group} categories={categories} onClose={() => setCatEdit(null)} onSaved={() => { setCatEdit(null); refresh(); toast("Saved"); }} />}
         {groupEdit && <GroupEditor group={groupEdit} onClose={() => setGroupEdit(null)} onSaved={() => { setGroupEdit(null); refresh(); toast("Main category renamed"); }} />}
         {mainAdd && <MainCategoryEditor onClose={() => setMainAdd(false)} onSaved={() => { setMainAdd(false); refresh(); toast("Main category added"); }} />}
