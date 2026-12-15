@@ -275,6 +275,7 @@ export function StartSheet({ ym, style, onClose, onDone }) {
   const [renaming, setRenaming] = useState(null); // main category being renamed
   const [newGroup, setNewGroup] = useState(false);
   const [showTl, setShowTl] = useState(false);
+  const [repPop, setRepPop] = useState(null); // { id, was: { reps, parts, vals } } — the repeat pop-up
   const [editCat, setEditCat] = useState(null); // line being renamed
   const [openLine, setOpenLine] = useState({}); // lines showing their dates
   const [focusId, setFocusId] = useState(null); // amount being typed
@@ -361,6 +362,12 @@ export function StartSheet({ ym, style, onClose, onDone }) {
     setReps({ ...reps, [id]: cur });
     setParts({ ...parts, [id]: dates.map((date, n) => ({ date, amount: amts[n] })) });
   }
+  // open the repeat pop-up; remember everything so Cancel can put it back
+  function openRep(id) {
+    setRepPop({ id, was: { reps, parts, vals } });
+    if (!reps[id]) setRep(id, { mode: "total", total: String(total(id) || "") });
+  }
+  function cancelRep() { const w = repPop.was; setReps(w.reps); setParts(w.parts); setVals(w.vals); setRepPop(null); }
   // undo: back to exactly how the line was before it was set to repeat
   function stopRep(id) {
     const prev = reps[id]?.prev;
@@ -477,39 +484,9 @@ export function StartSheet({ ym, style, onClose, onDone }) {
                         ))}
                         <div className="row" style={{ justifyContent: "flex-start", gap: 16 }}>
                           <button className="small link" onClick={() => addPart(i.id)}>{parts[i.id] ? "+ Add a date" : "+ Split by date"}</button>
-                          <button className="small link" onClick={() => reps[i.id] ? setReps({ ...reps, [i.id]: { ...reps[i.id], open: !reps[i.id].open } }) : setRep(i.id, { open: true, mode: "total", total: String(total(i.id) || "") })}>↻ Repeats weekly / every 2 weeks</button>
+                          <button className="small link" onClick={() => openRep(i.id)}>{reps[i.id] ? "↻ Change repeat" : "↻ Repeats weekly / every 2 weeks"}</button>
                           {reps[i.id] && <button className="small link" style={{ color: "var(--bad)" }} onClick={() => stopRep(i.id)}>↶ Undo repeat</button>}
                         </div>
-                        {reps[i.id]?.open && (
-                          <div className="card flat stack" style={{ padding: 10, gap: 8 }}>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                              {[["weekly", "Weekly"], ["biweekly", "Every 2 weeks"]].map(([k, l]) => <button key={k} className="chip" style={reps[i.id].freq === k ? ON : {}} onClick={() => setRep(i.id, { freq: k })}>{l}</button>)}
-                            </div>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, n) => <button key={d} className="chip" style={Number(reps[i.id].weekday) === n ? ON : {}} onClick={() => setRep(i.id, { weekday: n })}>{d}</button>)}
-                            </div>
-                            {reps[i.id].freq === "biweekly" && (
-                              <div className="row" style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
-                                <span className="small muted">First one this month:</span>
-                                {firstTwo(reps[i.id].weekday).map((d) => <button key={d} className="chip" style={reps[i.id].anchor === d ? ON : {}} onClick={() => setRep(i.id, { anchor: d })}>{fmtDate(d)}</button>)}
-                              </div>
-                            )}
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                              <button className="chip" style={reps[i.id].mode === "total" ? ON : {}} onClick={() => setRep(i.id, { mode: "total", total: String(total(i.id) || "") })}>Total for the month</button>
-                              <button className="chip" style={reps[i.id].mode !== "total" ? ON : {}} onClick={() => setRep(i.id, { mode: "each" })}>Amount each time</button>
-                            </div>
-                            <div className="row" style={{ gap: 8 }}>
-                              <span className="small muted" style={{ flex: 1 }}>{reps[i.id].mode === "total" ? `Total, split over ${parts[i.id]?.length || 0} ${reps[i.id].freq === "weekly" ? "weeks" : "dates"}` : "Amount each time"}</span>
-                              {reps[i.id].mode === "total"
-                                ? <input style={{ width: 110, textAlign: "right" }} inputMode="decimal" placeholder="0" value={no0(reps[i.id].total)} onChange={(e) => setRep(i.id, { total: e.target.value.replace(/[^\d.]/g, "") })} />
-                                : <input style={{ width: 110, textAlign: "right" }} inputMode="decimal" placeholder="0" value={no0(reps[i.id].amount)} onChange={(e) => setRep(i.id, { amount: e.target.value.replace(/[^\d.]/g, "") })} />}
-                            </div>
-                            <div className="row">
-                              <button className="small link" style={{ color: "var(--bad)" }} onClick={() => stopRep(i.id)}>↶ Undo repeat</button>
-                              <button className="small link" onClick={() => setReps({ ...reps, [i.id]: { ...reps[i.id], open: false } })}>✓ Done</button>
-                            </div>
-                          </div>
-                        )}
                       </div>
                     )}
                   </div>
@@ -544,6 +521,47 @@ export function StartSheet({ ym, style, onClose, onDone }) {
         else if (c.grp !== editCat.grp) { const rest = items.filter((x) => x.id !== c.id); const at = rest.map((x) => x.grp).lastIndexOf(c.grp); rest.splice(at < 0 ? rest.length : at + 1, 0, { ...editCat, ...c }); setItems(rest); }
         else setItems(items.map((x) => (x.id === c.id ? { ...x, ...c } : x)));
       }} />}
+      {repPop && reps[repPop.id] && (() => {
+        const id = repPop.id, r = reps[id], it = items.find((x) => x.id === id), had = !!repPop.was.reps[id];
+        const L = ({ children }) => <div className="small muted" style={{ fontWeight: 700 }}>{children}</div>;
+        return (
+          <Sheet title={`${it?.name || ""} — repeats`} onClose={cancelRep}>
+            <div className="stack">
+              <L>How often</L>
+              <div className="seg">
+                {[["weekly", "Weekly"], ["biweekly", "Every 2 weeks"]].map(([k, l]) => <button key={k} className={r.freq === k ? "on" : ""} onClick={() => setRep(id, { freq: k })}>{l}</button>)}
+              </div>
+              <L>Which day</L>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, n) => <button key={d} className="chip" style={Number(r.weekday) === n ? ON : {}} onClick={() => setRep(id, { weekday: n })}>{d}</button>)}
+              </div>
+              {r.freq === "biweekly" && <>
+                <L>First one this month</L>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {firstTwo(r.weekday).map((d) => <button key={d} className="chip" style={r.anchor === d ? ON : {}} onClick={() => setRep(id, { anchor: d })}>{fmtDate(d)}</button>)}
+                </div>
+              </>}
+              <L>Amount</L>
+              <div className="seg">
+                <button className={r.mode === "total" ? "on" : ""} onClick={() => setRep(id, { mode: "total", total: String(total(id) || "") })}>Total for the month</button>
+                <button className={r.mode !== "total" ? "on" : ""} onClick={() => setRep(id, { mode: "each" })}>Each time</button>
+              </div>
+              <input inputMode="decimal" placeholder="0.00" style={{ textAlign: "right", fontSize: 18 }}
+                value={no0(r.mode === "total" ? r.total : r.amount)} onChange={(e) => setRep(id, r.mode === "total" ? { total: e.target.value.replace(/[^\d.]/g, "") } : { amount: e.target.value.replace(/[^\d.]/g, "") })} />
+              <div className="card flat stack" style={{ padding: 10, gap: 4 }}>
+                <L>This month: {(parts[id] || []).length} {(parts[id] || []).length === 1 ? "date" : "dates"}</L>
+                {(parts[id] || []).map((p, n) => <div key={n} className="row small"><span>{fmtDate(p.date)}</span><span className="num">{money(Number(p.amount) || 0, true)}</span></div>)}
+                <div className="row small" style={{ borderTop: "1px solid var(--line)", paddingTop: 4 }}><b>Total</b><b className="num">{money(total(id), true)}</b></div>
+              </div>
+              <button className="btn" onClick={() => setRepPop(null)}>Save</button>
+              <div className="row">
+                <button className="small link" onClick={cancelRep}>Cancel</button>
+                {had && <button className="small link" style={{ color: "var(--bad)" }} onClick={() => { stopRep(id); setRepPop(null); }}>↶ Doesn't repeat</button>}
+              </div>
+            </div>
+          </Sheet>
+        );
+      })()}
       {showTl && <Timeline title={`${name} timeline`} onClose={() => setShowTl(false)} rows={(items || []).flatMap((i) => parts[i.id]?.length ? parts[i.id].map((p) => ({ date: p.date, name: i.name, amount: Number(p.amount) || 0, income: i.kind === "income" })) : [{ date: null, name: i.name, amount: Number(vals[i.id]) || 0, income: i.kind === "income" }])} />}
       {renaming && <GroupEditor group={renaming} onClose={() => setRenaming(null)} onSaved={() => {
         setRenaming(null);
