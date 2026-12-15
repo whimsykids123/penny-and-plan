@@ -13,8 +13,8 @@ export async function syncLink(hh, link) {
     const row = await one(`INSERT INTO accounts (household_id, link_id, external_id, name, type, last4, balance, synced_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,now())
       ON CONFLICT (external_id) DO UPDATE SET balance=EXCLUDED.balance, synced_at=now(), name=EXCLUDED.name
-      RETURNING id`, [hh, link.id, a.account_id, a.official_name || a.name, a.type, a.mask, bal]);
-    ids[a.account_id] = { id: row.id, type: a.type };
+      RETURNING id, excluded`, [hh, link.id, a.account_id, a.official_name || a.name, a.type, a.mask, bal]);
+    ids[a.account_id] = { id: row.id, type: a.type, excluded: row.excluded };
   }
   // transactions (incremental)
   let cursor = link.cursor || undefined, more = true, added = 0, review = 0;
@@ -24,7 +24,7 @@ export async function syncLink(hh, link) {
     for (const x of [...t.added, ...t.modified]) {
       if (x.pending) continue;
       const a = ids[x.account_id];
-      if (!a || a.type === "investment") continue;
+      if (!a || a.type === "investment" || a.excluded) continue; // accounts turned off in Settings aren't brought in
       const r = await addTransaction(hh, {
         external_id: x.transaction_id, account_id: a.id, date: x.date,
         description: x.merchant_name || x.name,
@@ -52,4 +52,47 @@ export async function syncAll(hh) {
     catch (e) { errors.push(`${l.institution || "Bank"}: ${e.message}`); }
   }
   return { added, review, errors };
+}
+
+// Months that can still change: open, or not started yet (closed months stay locked)
+async function editableMonthsWhere(hh) {
+  const closed = (await q(`SELECT ym FROM months WHERE household_id=$1 AND status='closed'`, [hh])).map((r) => r.ym);
+  return closed;
+}
+
+// Stop bringing in one account, and take its transactions out of every month that isn't closed
+export async function excludeAccount(hh, accountId) {
+  await q(`UPDATE accounts SET excluded=true WHERE id=$1 AND household_id=$2`, [accountId, hh]);
+  const closed = await editableMonthsWhere(hh);
+  const r = await q(`DELETE FROM transactions WHERE household_id=$1 AND account_id=$2 AND (needs_review OR NOT (ym = ANY($3))) RETURNING id`, [hh, accountId, closed]);
+  return { removed: r.length };
+}
+
+// Bring an account back: turn it on and re-import its transactions for every month that isn't closed
+export async function includeAccount(hh, accountId) {
+  const a = await one(`SELECT a.*, l.access_token FROM accounts a JOIN bank_links l ON l.id=a.link_id WHERE a.id=$1 AND a.household_id=$2`, [accountId, hh]);
+  await q(`UPDATE accounts SET excluded=false WHERE id=$1 AND household_id=$2`, [accountId, hh]);
+  if (!a || a.type === "investment") return { added: 0 };
+  const closed = await editableMonthsWhere(hh);
+  const open = (await q(`SELECT ym FROM months WHERE household_id=$1 AND status='open' ORDER BY ym LIMIT 1`, [hh]))[0]?.ym;
+  const today = new Date().toISOString().slice(0, 10);
+  const start = `${open || today.slice(0, 7)}-01`;
+  const guesser = await loadGuesser(hh, await categories(hh));
+  let offset = 0, total = 1, added = 0;
+  while (offset < total) {
+    const t = await plaid("/transactions/get", { access_token: a.access_token, start_date: start, end_date: today, options: { account_ids: [a.external_id], count: 500, offset } });
+    total = t.total_transactions || 0;
+    for (const x of t.transactions || []) {
+      if (x.pending || closed.includes(String(x.date).slice(0, 7))) continue;
+      const r = await addTransaction(hh, {
+        external_id: x.transaction_id, account_id: a.id, date: x.date,
+        description: x.merchant_name || x.name, amount: -Number(x.amount),
+        source: "bank", guesser, bank_category: categoryHint(x.personal_finance_category),
+      });
+      if (r) added++;
+    }
+    offset += (t.transactions || []).length;
+    if (!(t.transactions || []).length) break;
+  }
+  return { added };
 }

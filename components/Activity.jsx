@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, monthLabel } from "./ui";
 import { CatOptions as CatOpts, CatSelect } from "./Categories";
 import TxRow from "./TxRow";
@@ -17,10 +17,15 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
   useEffect(() => { api("/api/accounts").then((r) => setAccounts(r.accounts || [])).catch(() => {}); }, []);
   useEffect(() => { Promise.all([api("/api/dupes").catch(() => ({ pairs: [] })), api("/api/transfers").catch(() => ({ issues: [] }))]).then(([a, b]) => setDupeCount(a.pairs.length + b.issues.length)); }, [version]);
 
+  // only blank the list when switching month/filter/account — after an edit, keep it (and your scroll spot) while it reloads
+  const listKey = useRef("");
   useEffect(() => {
-    setItems(null);
+    const key = `${ym}|${filter}|${account}`;
+    if (listKey.current !== key) { listKey.current = key; setItems(null); }
     const url = filter === "review" ? "/api/transactions?view=review" : `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&uncategorized=1" : filter === "cash" ? "&cash=1" : ""}${account ? `&account=${account}` : ""}`;
-    api(url).then((r) => setItems(r.items)).catch(() => setItems([]));
+    let off = false;
+    api(url).then((r) => { if (!off) setItems(r.items); }).catch(() => { if (!off) setItems([]); });
+    return () => { off = true; };
   }, [ym, filter, version, account]);
 
   const catName = (id) => categories.find((c) => c.id === id)?.name;

@@ -1,3 +1,4 @@
+import { learnCategory } from "@/lib/guess";
 import { q } from "@/lib/db";
 import { requireUser, handle, HttpError } from "@/lib/auth";
 import { addTransaction, currentYm, categories } from "@/lib/budget";
@@ -46,4 +47,18 @@ export const POST = handle(async (req) => {
     if (r && it.category_id && !it.guessed && items.length > 1) guesser = await loadGuesser(user.household_id, cats);
   }
   return { added, review };
+});
+
+// Change the category of several lines at once (the "change similar items too?" pop-up)
+export const PATCH = handle(async (req) => {
+  const user = await requireUser();
+  const hh = user.household_id;
+  const { ids, category_id } = await req.json();
+  const list = (Array.isArray(ids) ? ids : []).map(Number).filter(Boolean);
+  if (!list.length || !category_id) return { changed: 0 };
+  const r = await q(`UPDATE transactions t SET category_id=$1, cat_auto=false
+    WHERE t.household_id=$2 AND t.id = ANY($3) AND NOT EXISTS (SELECT 1 FROM months m WHERE m.household_id=t.household_id AND m.ym=t.ym AND m.status='closed')
+    RETURNING t.description`, [Number(category_id), hh, list]);
+  for (const d of [...new Set(r.map((x) => x.description))].slice(0, 50)) await learnCategory(hh, d, Number(category_id));
+  return { changed: r.length };
 });

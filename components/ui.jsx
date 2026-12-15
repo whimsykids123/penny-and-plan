@@ -10,6 +10,8 @@ export async function api(path, opts = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "Something went wrong");
+  // a category change found other lines from the same place → ask about them (App shows the pop-up)
+  if (Array.isArray(data.similar) && data.similar.length) { try { window.dispatchEvent(new CustomEvent("pp:similar", { detail: { items: data.similar, category_id: data.category_id } })); } catch {} }
   return data;
 }
 

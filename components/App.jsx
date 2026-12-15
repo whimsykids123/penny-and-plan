@@ -12,6 +12,7 @@ import Reports from "./Reports";
 import Settings from "./Settings";
 import Chat from "./Chat";
 import AddSheet from "./AddSheet";
+import SimilarSheet from "./Similar";
 import QuickCat from "./QuickCat";
 import DupesSheet from "./Dupes";
 import ImportSheet from "./Import";
@@ -38,6 +39,8 @@ export default function App() {
   const [data, setData] = useState(null);
   const [cats, setCats] = useState([]);
   const [version, setVersion] = useState(0);
+  const [similar, setSimilar] = useState(null); // { items, category_id } after a category change
+  useEffect(() => { const h = (e) => setSimilar(e.detail); window.addEventListener("pp:similar", h); return () => window.removeEventListener("pp:similar", h); }, []);
   const [chat, setChat] = useState(false);
   const [add, setAdd] = useState(null); // null | "menu" | "manual" | "photo" | "bank" | "history"
   const [tx, setTx] = useState(null);
@@ -156,6 +159,7 @@ export default function App() {
         onClose={() => setAdd(null)} onDone={() => { setAdd(null); refresh(); }} toast={toast} />}
       {tx && <QuickCat tx={tx} categories={cats} onClose={() => setTx(null)} onDone={() => { setTx(null); refresh(); }} onMore={() => { setTxFull(tx); setTx(null); }} toast={toast} />}
       {txFull && <TxSheet tx={txFull} categories={cats} onClose={() => setTxFull(null)} onDone={() => { setTxFull(null); refresh(); }} toast={toast} />}
+      {similar && <SimilarSheet items={similar.items} categoryId={similar.category_id} categories={cats} toast={toast} onClose={() => setSimilar(null)} onDone={() => { setSimilar(null); refresh(); }} />}
       {help && <RequestSheet user={user} onClose={() => setHelp(false)} />}
       {importing && <ImportSheet ym={ym} categories={cats} onClose={() => setImporting(false)} onDone={() => { setImporting(false); refresh(); }} toast={toast} />}
       {dupes && <DupesSheet categories={cats} onClose={() => setDupes(false)} onDone={() => { setDupes(false); refresh(); }} toast={toast} />}

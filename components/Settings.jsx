@@ -27,6 +27,18 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
   const [mainAdd, setMainAdd] = useState(false);
   const [request, setRequest] = useState(false);
 
+  const [busyAcc, setBusyAcc] = useState(null);
+  async function toggleAccount(a) {
+    const off = !a.excluded;
+    if (off && !confirm(`Stop bringing in ${a.name}${a.last4 ? ` ••${a.last4}` : ""}?\n\nIts transactions will be removed from every month that isn't closed.`)) return;
+    setBusyAcc(a.id);
+    try {
+      const r = await api("/api/bank", { method: "PATCH", body: { id: a.id, include: off ? false : true } });
+      toast(off ? `${a.name} turned off · ${r.removed} transactions removed` : `${a.name} turned on · ${r.added} transactions brought in`);
+      loadBank(); refresh();
+    } catch (e) { toast(e.message); }
+    setBusyAcc(null);
+  }
   const loadBank = () => api("/api/bank").then((r) => setAccounts(r.accounts)).catch(() => setAccounts([]));
   useEffect(() => { loadBank(); }, [bankVersion]);
 
@@ -94,10 +106,13 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
         <h3>Linked banks & cards</h3>
         {accounts === null && <span className="spin" />}
         {accounts?.length === 0 && <div className="small muted">No banks linked yet.</div>}
+        {accounts?.length > 0 && <div className="small muted">Turn off an account to stop bringing it in. Its transactions are removed from every month that isn't closed.</div>}
         {accounts?.map((a) => (
-          <div key={a.id} className="row">
-            <span><b>{a.name}</b>{a.last4 ? ` ••${a.last4}` : ""}<div className="small muted">{a.institution}{a.synced_at ? ` · synced ${fmtDate(a.synced_at)}` : ""}</div></span>
-            {a.balance != null && <b className="num">{money(a.balance, true)}</b>}
+          <div key={a.id} className="row" style={{ gap: 10, opacity: a.excluded ? 0.55 : 1 }}>
+            <span style={{ flex: 1, minWidth: 0 }}><b>{a.name}</b>{a.last4 ? ` ••${a.last4}` : ""}<div className="small muted">{a.institution}{a.excluded ? " · not brought in" : a.synced_at ? ` · synced ${fmtDate(a.synced_at)}` : ""}{a.balance != null ? ` · ${money(a.balance, true)}` : ""}</div></span>
+            <button className={"toggle" + (a.excluded ? "" : " on")} role="switch" aria-checked={!a.excluded} aria-label={`Bring in ${a.name}`} disabled={busyAcc === a.id} onClick={() => toggleAccount(a)}>
+              {busyAcc === a.id ? <span className="spin" /> : <span className="knob" />}
+            </button>
           </div>
         ))}
         <div className="grid2">
@@ -105,7 +120,12 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
           <button className="btn sm ghost" style={{ width: "100%" }} onClick={sync} disabled={syncing || !accounts?.length}>{syncing ? <span className="spin" /> : <><Icon name="sync" size={16} /> Sync now</>}</button>
         </div>
         {links.map(([id, inst]) => (
-          <button key={id} className="small link" style={{ textAlign: "left" }} onClick={async () => { if (confirm(`Disconnect ${inst}? Past transactions stay.`)) { await api(`/api/bank/${id}`, { method: "DELETE" }); loadBank(); } }}>Disconnect {inst}</button>
+          <button key={id} className="small link" style={{ textAlign: "left" }} onClick={async () => {
+            if (!confirm(`Disconnect ${inst}?`)) return;
+            const rm = confirm(`Also remove ${inst}'s transactions from every month that isn't closed?\n\nOK = remove them · Cancel = keep them`);
+            const r = await api(`/api/bank/${id}${rm ? "?removeTx=1" : ""}`, { method: "DELETE" }).catch((e) => toast(e.message));
+            loadBank(); refresh(); if (r) toast(rm ? `Disconnected · ${r.removed} transactions removed` : "Disconnected");
+          }}>Disconnect {inst}</button>
         ))}
       </div>
 

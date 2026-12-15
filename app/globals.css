@@ -243,3 +243,22 @@ table.sum td:first-child, table.sum th:first-child { text-align: left; }
 .drop-before-card { box-shadow: 0 -5px 0 var(--primary); }
 .drop-end-card { box-shadow: 0 -5px 0 var(--primary); }
 .drag-ghost { position: fixed; z-index: 1000; pointer-events: none; display: flex; align-items: center; gap: 8px; padding: 12px 14px; background: var(--surface); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); transform: scale(1.03); }
+
+.toggle { flex: none; width: 50px; height: 30px; border-radius: 999px; background: var(--line); position: relative; display: inline-flex; align-items: center; justify-content: center; transition: background .15s; }
+.toggle .knob { position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: left .15s; }
+.toggle.on { background: var(--good); }
+.toggle.on .knob { left: 23px; }
+
+/* budget lines — compact */
+.cat-cols { display: grid; grid-template-columns: 1fr 86px 78px; gap: 8px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 0 0 4px; }
+.cat-cols span:not(:first-child) { text-align: right; }
+.cat { padding: 10px 0 8px; }
+.cat-line { display: grid; grid-template-columns: 1fr 86px 78px; gap: 8px; align-items: center; }
+.cat-name { text-align: left; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-weight: 600; }
+.cat-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-meta { font-size: 12px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-planned { text-align: right; font-weight: 700; font-size: 15px; color: var(--primary); padding: 4px 0; }
+.cat-left { text-align: right; font-size: 14px; color: var(--muted); font-weight: 600; }
+.cat-left.bad { color: var(--bad); } .cat-left.good { color: var(--good); }
+.bar.thin { height: 4px; margin-top: 7px; }
+.cat-foot { display: flex; justify-content: space-between; padding-top: 10px; border-top: 1px solid var(--line); margin-top: 2px; }

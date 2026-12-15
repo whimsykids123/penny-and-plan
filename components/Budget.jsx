@@ -198,15 +198,14 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, 
         {moving && !income && <span {...dnd.handle("group", title, title)}>≡</span>}
         <button className="group-head" style={{ flex: 1, minWidth: 0 }} onClick={toggle}>
           <span className="row" style={{ gap: 8 }}><span className={"chev" + (open ? " open" : "")}><Icon name="chevR" size={16} /></span><span className="group-title">{title}</span></span>
-          <span className="small muted num">{money(actual)} / {money(planned)}</span>
+          <span className="small muted num">{money(actual)} of {money(planned)}</span>
         </button>
       </div>
-      {(open || moving) && <div className="row" style={{ justifyContent: "flex-start", gap: 16, margin: "-4px 0 6px" }}>
-        <button className="small link" onClick={() => onAdd(title)}>＋ Add category</button>
-        <button className="small link" onClick={() => onRenameGroup(title)}>Rename</button>
-        <button className="small link" style={moving ? { color: "var(--good)" } : {}} onClick={() => setEditAll(!moving)}>{moving ? "✓ Done" : "✎ Edit"}</button>
-        {moving && !income && <button className="small link" style={{ color: "var(--bad)" }} onClick={removeGroup}>Delete group</button>}
+      {moving && <div className="row" style={{ justifyContent: "flex-start", gap: 16, margin: "-2px 0 6px" }}>
+        <button className="small link" onClick={() => onRenameGroup(title)}>Rename group</button>
+        {!income && <button className="small link" style={{ color: "var(--bad)" }} onClick={removeGroup}>Delete group</button>}
       </div>}
+      {open && !moving && items.length > 0 && <div className="cat-cols"><span /><span>Planned</span><span>{income ? "To come" : "Left"}</span></div>}
       {moving && items.map((c) => (
         <div key={c.id} className={"row" + dnd.lineCls(c.id, title)} data-line-id={c.id} data-line-grp={title} style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
           <span className="row" style={{ gap: 2, justifyContent: "flex-start", flex: 1, minWidth: 0 }}><span {...dnd.handle("line", c.id, c.name)}>≡</span><b style={{ fontWeight: 600 }}>{c.name}</b></span>
@@ -223,24 +222,29 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, 
         const left = c.planned - c.actual;
         return (
           <div className="cat" key={c.id}>
-            <div className="cat-top">
-              <button className="cat-name" style={{ textAlign: "left" }} onClick={() => onView(c)}>
-                {c.name} <span className="chev" style={{ display: "inline-block", verticalAlign: "middle" }}><Icon name="chevR" size={14} /></span>
-                {c.sched ? <div className="small muted" style={{ fontWeight: 500 }}>{describe(c.sched)} · {occurrences(c.sched, ym).length}× this month</div>
-                  : c.parts?.length > 1 ? <div className="small muted" style={{ fontWeight: 500 }}>{c.parts.map((p) => fmtDate(p.date)).join(" · ")}</div>
-                  : c.parts?.length === 1 ? <div className="small muted" style={{ fontWeight: 500 }}>{income ? "Expected" : "Due"} {fmtDate(c.parts[0].date)}</div> : null}
+            <div className="cat-line">
+              <button className="cat-name" onClick={() => onView(c)}>
+                <span className="cat-title">{c.name}</span>
+                {(() => {
+                  const sub = c.sched ? describe(c.sched) : c.parts?.length > 1 ? c.parts.map((p) => fmtDate(p.date)).join(" · ") : c.parts?.length === 1 ? `${income ? "Expected" : "Due"} ${fmtDate(c.parts[0].date)}` : "";
+                  const cash = showCash && c.cash > 0 ? `${money(c.cash)} cash` : "";
+                  const got = c.actual > 0 ? `${income ? "Got" : "Spent"} ${money(c.actual)}` : "";
+                  const line = [sub, got, cash].filter(Boolean).join(" · ");
+                  return line ? <span className="cat-meta">{line}</span> : null;
+                })()}
               </button>
-              <button className="amount-btn num" onClick={() => onEdit(c)}>{money(c.planned)}</button>
+              <button className="cat-planned num" onClick={() => onEdit(c)}>{money(c.planned)}</button>
+              <span className={"cat-left num" + (over ? " bad" : left <= 0 && income ? " good" : "")}>{income ? (left > 0 ? money(left) : "✓") : over ? `−${money(-left)}` : money(left)}</span>
             </div>
-            <div className={"bar" + (over ? " over" : "")}><div style={{ width: pct + "%", background: income ? "var(--good)" : undefined }} /></div>
-            <div className="cat-sub num">
-              <span>{income ? "Received" : "Spent"} {money(c.actual)}{showCash && c.cash > 0 ? ` (${money(c.cash)} cash)` : ""}</span>
-              <span className={over ? "bad" : ""}>{income ? (left > 0 ? `${money(left)} to come` : "Received ✓") : over ? `${money(-left)} over` : `${money(left)} left`}</span>
-            </div>
+            <div className={"bar thin" + (over ? " over" : "")}><div style={{ width: pct + "%", background: income ? "var(--good)" : undefined }} /></div>
           </div>
         );
       })}
       {open && items.length === 0 && <div className="small muted">No categories here yet.</div>}
+      {(open || moving) && <div className="cat-foot">
+        <button className="small link" onClick={() => onAdd(title)}>＋ Add item</button>
+        <button className="small link" style={moving ? { color: "var(--good)" } : {}} onClick={() => setEditAll(!moving)}>{moving ? "✓ Done" : "✎ Edit"}</button>
+      </div>}
     </div>
   );
 }
