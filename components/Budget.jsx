@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, money, monthLabel, Icon, Sheet, Donut, fmtDate } from "./ui";
 import CategorySheet from "./CategorySheet";
-import { CategoryEditor, GroupEditor, MainCategoryEditor, MoveArrows, moveLine, catsChanged } from "./Categories";
+import { CategoryEditor, GroupEditor, MainCategoryEditor, MoveArrows, moveLine, catsChanged, MoveToSheet } from "./Categories";
 import { describe, occurrences } from "@/lib/schedule";
 
 export default function Budget({ openHistory, openStatement, ym, data, user, theme, refresh, toast, goTo, openTx }) {
@@ -23,6 +23,7 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
 
   const [groupOrder, setGroupOrder] = useState(null);
   const [timeline, setTimeline] = useState(false);
+  const [moveCat, setMoveCat] = useState(null);
   if (!data) return <div className="page"><div className="empty"><span className="spin" /></div></div>;
 
   const status = data.month?.status;
@@ -140,14 +141,15 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
         </div>
       )}
 
-      <Group onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
+      <Group onMoveTo={setMoveCat} onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
       {groups.map((g, gi) => (
-        <Group onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onMoveGroup={(d) => moveGroup(g, d)} first={gi === 0} last={gi === groups.length - 1} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
+        <Group onMoveTo={setMoveCat} onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onMoveGroup={(d) => moveGroup(g, d)} first={gi === 0} last={gi === groups.length - 1} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
           toggle={() => setOpenGroups({ ...openGroups, [g]: openGroups[g] === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
       ))}
 
       <button className="btn secondary" onClick={() => setTimeline(true)}><Icon name="list" size={18} /> Timeline</button>
       <button className="btn secondary" onClick={() => setMainAdd(true)}><Icon name="plus" size={18} /> Add main category</button>
+      {moveCat && <MoveToSheet cat={moveCat} categories={data.categories} onClose={() => setMoveCat(null)} onSaved={(c) => { setMoveCat(null); refresh(); toast(`Moved to ${c.grp}`); }} />}
       {timeline && <Timeline title={`${name} timeline`} onClose={() => setTimeline(false)} rows={[...inc, ...exp].flatMap((c) => c.parts?.length ? c.parts.map((p) => ({ date: p.date, name: c.name, amount: Number(p.amount), income: c.kind === "income" })) : [{ date: null, name: c.name, amount: c.planned, income: c.kind === "income" }])} />}
       <button className="btn ghost" onClick={() => setClosing(true)}><Icon name="lock" size={18} /> Close {name}</button>
       {catEdit && <CategoryEditor cat={catEdit.cat} defaultGroup={catEdit.group} categories={data.categories} onClose={() => setCatEdit(null)} onSaved={() => { setCatEdit(null); refresh(); toast("Saved"); }} />}
@@ -161,7 +163,7 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
   );
 }
 
-function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup, onMoveGroup, first, last, onEditCat, onRemoved, showCash = true }) {
+function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup, onMoveGroup, first, last, onEditCat, onRemoved, onMoveTo, showCash = true }) {
   const planned = items.reduce((s, c) => s + c.planned, 0);
   const actual = items.reduce((s, c) => s + c.actual, 0);
   const [moving, setMoving] = useState(null); // ids in their new order while reordering
@@ -204,6 +206,7 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, 
           <span className="row" style={{ gap: 6 }}>
             <button className="icon-btn" aria-label={`Move ${c.name} up`} disabled={i === 0} style={{ opacity: i === 0 ? 0.3 : 1 }} onClick={() => move(i, -1)}>▲</button>
             <button className="icon-btn" aria-label={`Move ${c.name} down`} disabled={i === shown.length - 1} style={{ opacity: i === shown.length - 1 ? 0.3 : 1 }} onClick={() => move(i, 1)}>▼</button>
+            <button className="icon-btn" aria-label={`Move ${c.name} to another main category`} onClick={() => onMoveTo?.(c)}>⇄</button>
             <button className="icon-btn" aria-label={`Rename ${c.name}`} onClick={() => onEditCat?.(c)}><Icon name="pen" size={15} /></button>
             <button className="icon-btn" aria-label={`Delete ${c.name}`} style={{ color: "var(--bad)" }} onClick={() => removeLine(c)}><Icon name="trash" size={15} /></button>
           </span>
@@ -277,6 +280,7 @@ export function StartSheet({ ym, style, onClose, onDone }) {
   const [showTl, setShowTl] = useState(false);
   const [repPop, setRepPop] = useState(null); // { id, was: { reps, parts, vals } } — the repeat pop-up
   const [editCat, setEditCat] = useState(null); // line being renamed
+  const [moveTo, setMoveTo] = useState(null); // line being moved to another main category
   const [openLine, setOpenLine] = useState({}); // lines showing their dates
   const [focusId, setFocusId] = useState(null); // amount being typed
   const [saveState, setSaveState] = useState("");
@@ -448,6 +452,7 @@ export function StartSheet({ ym, style, onClose, onDone }) {
                     <span className="plan-name">{i.name}</span>
                     <span className="row" style={{ gap: 6 }}>
                       <MoveArrows name={i.name} first={n === 0} last={n === arr.length - 1} onMove={(d) => { const next = moveLine(items, i.id, d); if (next) setItems(next); }} />
+                      <button className="icon-btn" aria-label={`Move ${i.name} to another main category`} style={{ width: 34, height: 34 }} onClick={() => setMoveTo(i)}>⇄</button>
                       <button className="icon-btn" aria-label={`Rename ${i.name}`} style={{ width: 34, height: 34 }} onClick={() => setEditCat(i)}><Icon name="pen" size={15} /></button>
                       <button className="icon-btn" aria-label={`Remove ${i.name}`} style={{ width: 34, height: 34, color: "var(--bad)" }} onClick={() => removeLine(i)}><Icon name="trash" size={15} /></button>
                     </span>
@@ -562,6 +567,11 @@ export function StartSheet({ ym, style, onClose, onDone }) {
           </Sheet>
         );
       })()}
+      {moveTo && <MoveToSheet cat={moveTo} categories={items} onClose={() => setMoveTo(null)} onSaved={(c) => {
+        setMoveTo(null); setOrdering(c.grp);
+        const rest = items.filter((x) => x.id !== c.id); const at = rest.map((x) => x.grp).lastIndexOf(c.grp);
+        rest.splice(at < 0 ? rest.length : at + 1, 0, { ...moveTo, ...c }); setItems(rest);
+      }} />}
       {showTl && <Timeline title={`${name} timeline`} onClose={() => setShowTl(false)} rows={(items || []).flatMap((i) => parts[i.id]?.length ? parts[i.id].map((p) => ({ date: p.date, name: i.name, amount: Number(p.amount) || 0, income: i.kind === "income" })) : [{ date: null, name: i.name, amount: Number(vals[i.id]) || 0, income: i.kind === "income" }])} />}
       {renaming && <GroupEditor group={renaming} onClose={() => setRenaming(null)} onSaved={() => {
         setRenaming(null);

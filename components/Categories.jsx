@@ -159,3 +159,36 @@ export function MainCategoryEditor({ onClose, onSaved }) {
     </Sheet>
   );
 }
+
+// Move one line into a different main category
+export function MoveToSheet({ cat, categories, onClose, onSaved }) {
+  const groups = [...new Set(categories.filter((c) => c.kind !== "transfer").map((c) => c.grp))];
+  const [newGrp, setNewGrp] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function go(g) {
+    g = g.trim(); if (!g) return setErr("Type a name for the new main category");
+    // moving into Income makes it money in; moving out of Income makes it money out
+    const into = categories.find((c) => c.grp === g);
+    const kind = into ? into.kind : g.toLowerCase() === "income" ? "income" : "expense";
+    setBusy(true); setErr("");
+    try { await api("/api/categories", { method: "PATCH", body: { id: cat.id, grp: g, kind } }); catsChanged(); onSaved({ ...cat, grp: g, kind }); }
+    catch (e) { setErr(e.message); setBusy(false); }
+  }
+  return (
+    <Sheet title={`Move ${cat.name} to…`} onClose={onClose}>
+      <div className="stack">
+        {groups.map((g) => (
+          <button key={g} className="btn secondary" disabled={busy || g === cat.grp} style={{ justifyContent: "space-between" }} onClick={() => go(g)}>
+            <span>{g}</span>{g === cat.grp && <span className="small muted">Here now</span>}
+          </button>
+        ))}
+        <div className="field"><label>Or a new main category</label>
+          <input value={newGrp} onChange={(e) => setNewGrp(e.target.value)} placeholder="e.g. Family" onKeyDown={(e) => e.key === "Enter" && go(newGrp)} />
+        </div>
+        {newGrp.trim() && <button className="btn" disabled={busy} onClick={() => go(newGrp)}>Move to {newGrp.trim()}</button>}
+        {err && <div className="error">{err}</div>}
+      </div>
+    </Sheet>
+  );
+}
