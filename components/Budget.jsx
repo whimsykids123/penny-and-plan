@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, money, monthLabel, Icon, Sheet, Donut, fmtDate } from "./ui";
 import CategorySheet from "./CategorySheet";
-import { CategoryEditor, GroupEditor, MainCategoryEditor, MoveArrows, moveLine, catsChanged, MoveToSheet } from "./Categories";
+import { CategoryEditor, GroupEditor, MainCategoryEditor, catsChanged } from "./Categories";
+import { useDrag, applyLineDrop, saveLineDrop, applyGroupDrop } from "./Drag";
 import { describe, occurrences } from "@/lib/schedule";
 
 export default function Budget({ openHistory, openStatement, ym, data, user, theme, refresh, toast, goTo, openTx }) {
@@ -21,25 +22,34 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
   const [draftLines, setDraftLines] = useState(0);
   useEffect(() => { api("/api/draft").then((r) => setDraftLines(r.draft ? r.draft.rows.length : 0)).catch(() => {}); }, [data]);
 
-  const [groupOrder, setGroupOrder] = useState(null);
   const [timeline, setTimeline] = useState(false);
-  const [moveCat, setMoveCat] = useState(null);
+  const [editAll, setEditAll] = useState(false);
+  const [localCats, setLocalCats] = useState(null); // just-dragged order, shown until fresh data arrives
+  useEffect(() => { setLocalCats(null); }, [data]);
+  const dnd = useDrag((d) => onDrop(d));
   if (!data) return <div className="page"><div className="empty"><span className="spin" /></div></div>;
 
   const status = data.month?.status;
-  const exp = data.categories.filter((c) => c.kind === "expense");
-  const inc = data.categories.filter((c) => c.kind === "income");
-  const saved = [...new Set(exp.map((c) => c.grp))];
-  // just-moved order shows right away, until the refreshed data catches up
-  const groups = groupOrder && groupOrder.length === saved.length && saved.every((g) => groupOrder.includes(g)) ? groupOrder : saved;
-  function moveGroup(g, d) {
-    const order = [...groups], i = order.indexOf(g), j = i + d;
-    if (j < 0 || j >= order.length) return;
-    [order[i], order[j]] = [order[j], order[i]];
-    setGroupOrder(order);
-    const all = [...new Set(data.categories.map((c) => c.grp))];
-    const full = [...all.filter((x) => !order.includes(x)), ...order]; // income stays on top
-    api("/api/categories", { method: "PATCH", body: { groupOrder: full } }).then(() => { catsChanged(); refresh(); }).catch((e) => toast(e.message));
+  const cats = localCats || data.categories;
+  const exp = cats.filter((c) => c.kind === "expense");
+  const inc = cats.filter((c) => c.kind === "income");
+  const groups = [...new Set(exp.map((c) => c.grp))];
+  // drag a line into any main category, or drag a whole main category
+  async function onDrop(d) {
+    try {
+      if (d.kind === "line") {
+        const r = applyLineDrop(cats, d); if (!r) return;
+        setLocalCats(r.list);
+        await saveLineDrop(api, d.id, r, d.grp);
+      } else {
+        const order = applyGroupDrop(groups, d);
+        const all = [...new Set(cats.map((c) => c.grp))];
+        const full = [...all.filter((x) => !order.includes(x)), ...order]; // income stays on top
+        setLocalCats(full.flatMap((g) => cats.filter((c) => c.grp === g)));
+        await api("/api/categories", { method: "PATCH", body: { groupOrder: full } });
+      }
+      catsChanged(); refresh();
+    } catch (e) { toast(e.message); refresh(); }
   }
   const t = data.totals;
   const colors = theme.chart;
@@ -141,15 +151,15 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
         </div>
       )}
 
-      <Group onMoveTo={setMoveCat} onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
+      <Group editAll={editAll} setEditAll={setEditAll} dnd={dnd} onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
       {groups.map((g, gi) => (
-        <Group onMoveTo={setMoveCat} onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onMoveGroup={(d) => moveGroup(g, d)} first={gi === 0} last={gi === groups.length - 1} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
+        <Group editAll={editAll} setEditAll={setEditAll} dnd={dnd} onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
           toggle={() => setOpenGroups({ ...openGroups, [g]: openGroups[g] === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
       ))}
 
       <button className="btn secondary" onClick={() => setTimeline(true)}><Icon name="list" size={18} /> Timeline</button>
       <button className="btn secondary" onClick={() => setMainAdd(true)}><Icon name="plus" size={18} /> Add main category</button>
-      {moveCat && <MoveToSheet cat={moveCat} categories={data.categories} onClose={() => setMoveCat(null)} onSaved={(c) => { setMoveCat(null); refresh(); toast(`Moved to ${c.grp}`); }} />}
+      {dnd.ghost}
       {timeline && <Timeline title={`${name} timeline`} onClose={() => setTimeline(false)} rows={[...inc, ...exp].flatMap((c) => c.parts?.length ? c.parts.map((p) => ({ date: p.date, name: c.name, amount: Number(p.amount), income: c.kind === "income" })) : [{ date: null, name: c.name, amount: c.planned, income: c.kind === "income" }])} />}
       <button className="btn ghost" onClick={() => setClosing(true)}><Icon name="lock" size={18} /> Close {name}</button>
       {catEdit && <CategoryEditor cat={catEdit.cat} defaultGroup={catEdit.group} categories={data.categories} onClose={() => setCatEdit(null)} onSaved={() => { setCatEdit(null); refresh(); toast("Saved"); }} />}
@@ -163,55 +173,45 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
   );
 }
 
-function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup, onMoveGroup, first, last, onEditCat, onRemoved, onMoveTo, showCash = true }) {
+function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup, onEditCat, onRemoved, editAll, setEditAll, dnd, showCash = true }) {
   const planned = items.reduce((s, c) => s + c.planned, 0);
   const actual = items.reduce((s, c) => s + c.actual, 0);
-  const [moving, setMoving] = useState(null); // ids in their new order while reordering
-  const shown = moving ? moving.map((id) => items.find((c) => c.id === id)).filter(Boolean) : items;
-  function move(i, d) {
-    const ids = shown.map((c) => c.id), j = i + d;
-    if (j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    setMoving(ids);
-    api("/api/categories", { method: "PATCH", body: { order: ids } }).then(() => window.dispatchEvent(new Event("pp:cats"))).catch(() => {});
-  }
+  const moving = editAll;
   async function removeLine(c) {
     if (!confirm(`Delete ${c.name}? Its past transactions are kept.`)) return;
     await api("/api/categories", { method: "PATCH", body: { id: c.id, archived: true } }).catch(() => {});
-    setMoving(moving ? moving.filter((x) => x !== c.id) : null); catsChanged(); onRemoved?.();
+    catsChanged(); onRemoved?.();
   }
   async function removeGroup() {
     if (!confirm(`Delete ${title} and the ${items.length} ${items.length === 1 ? "category" : "categories"} inside it? Past transactions are kept.`)) return;
     await api("/api/categories", { method: "PATCH", body: { removeGroup: title } }).catch(() => {});
-    setMoving(null); catsChanged(); onRemoved?.();
+    catsChanged(); onRemoved?.();
   }
   return (
-    <div className="card">
-      <div className="row" style={{ gap: 8 }}>
+    <div className={"card" + dnd.grpCls(title)} data-grp={title} {...(income ? {} : { "data-movable": "" })}>
+      <div className="row" style={{ gap: 4 }}>
+        {moving && !income && <span {...dnd.handle("group", title, title)}>≡</span>}
         <button className="group-head" style={{ flex: 1, minWidth: 0 }} onClick={toggle}>
           <span className="row" style={{ gap: 8 }}><span className={"chev" + (open ? " open" : "")}><Icon name="chevR" size={16} /></span><span className="group-title">{title}</span></span>
           <span className="small muted num">{money(actual)} / {money(planned)}</span>
         </button>
-        {onMoveGroup && <MoveArrows name={title} first={first} last={last} onMove={onMoveGroup} />}
       </div>
-      {open && <div className="row" style={{ justifyContent: "flex-start", gap: 16, margin: "-4px 0 6px" }}>
+      {(open || moving) && <div className="row" style={{ justifyContent: "flex-start", gap: 16, margin: "-4px 0 6px" }}>
         <button className="small link" onClick={() => onAdd(title)}>＋ Add category</button>
         <button className="small link" onClick={() => onRenameGroup(title)}>Rename</button>
-        <button className="small link" style={moving ? { color: "var(--good)" } : {}} onClick={() => setMoving(moving ? null : items.map((c) => c.id))}>{moving ? "✓ Done" : "✎ Edit"}</button>
+        <button className="small link" style={moving ? { color: "var(--good)" } : {}} onClick={() => setEditAll(!moving)}>{moving ? "✓ Done" : "✎ Edit"}</button>
         {moving && !income && <button className="small link" style={{ color: "var(--bad)" }} onClick={removeGroup}>Delete group</button>}
       </div>}
-      {open && moving && shown.map((c, i) => (
-        <div key={c.id} className="row" style={{ padding: "10px 0", borderTop: "1px solid var(--line)" }}>
-          <b style={{ fontWeight: 600 }}>{c.name}</b>
+      {moving && items.map((c) => (
+        <div key={c.id} className={"row" + dnd.lineCls(c.id, title)} data-line-id={c.id} data-line-grp={title} style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
+          <span className="row" style={{ gap: 2, justifyContent: "flex-start", flex: 1, minWidth: 0 }}><span {...dnd.handle("line", c.id, c.name)}>≡</span><b style={{ fontWeight: 600 }}>{c.name}</b></span>
           <span className="row" style={{ gap: 6 }}>
-            <button className="icon-btn" aria-label={`Move ${c.name} up`} disabled={i === 0} style={{ opacity: i === 0 ? 0.3 : 1 }} onClick={() => move(i, -1)}>▲</button>
-            <button className="icon-btn" aria-label={`Move ${c.name} down`} disabled={i === shown.length - 1} style={{ opacity: i === shown.length - 1 ? 0.3 : 1 }} onClick={() => move(i, 1)}>▼</button>
-            <button className="icon-btn" aria-label={`Move ${c.name} to another main category`} onClick={() => onMoveTo?.(c)}>⇄</button>
             <button className="icon-btn" aria-label={`Rename ${c.name}`} onClick={() => onEditCat?.(c)}><Icon name="pen" size={15} /></button>
             <button className="icon-btn" aria-label={`Delete ${c.name}`} style={{ color: "var(--bad)" }} onClick={() => removeLine(c)}><Icon name="trash" size={15} /></button>
           </span>
         </div>
       ))}
+      {moving && <div className={dnd.endCls(title)} style={{ height: 8 }} />}
       {open && !moving && items.map((c) => {
         const pct = c.planned > 0 ? Math.min(100, (c.actual / c.planned) * 100) : c.actual > 0 ? 100 : 0;
         const over = !income && c.actual > c.planned;
@@ -278,9 +278,9 @@ export function StartSheet({ ym, style, onClose, onDone }) {
   const [renaming, setRenaming] = useState(null); // main category being renamed
   const [newGroup, setNewGroup] = useState(false);
   const [showTl, setShowTl] = useState(false);
+  const dnd = useDrag((d) => onDrop(d));
   const [repPop, setRepPop] = useState(null); // { id, was: { reps, parts, vals } } — the repeat pop-up
   const [editCat, setEditCat] = useState(null); // line being renamed
-  const [moveTo, setMoveTo] = useState(null); // line being moved to another main category
   const [openLine, setOpenLine] = useState({}); // lines showing their dates
   const [focusId, setFocusId] = useState(null); // amount being typed
   const [saveState, setSaveState] = useState("");
@@ -392,13 +392,17 @@ export function StartSheet({ ym, style, onClose, onDone }) {
     catch (e) { setErr(e.message); setBusy(false); }
   }
   const groups = items ? [...new Set(items.map((i) => i.grp))] : [];
-  // move a whole main category up or down, and save the order
-  function moveGroup(g, d) {
-    const order = [...groups], i = order.indexOf(g), j = i + d;
-    if (j < 0 || j >= order.length) return;
-    [order[i], order[j]] = [order[j], order[i]];
-    setItems(order.flatMap((x) => items.filter((it) => it.grp === x)));
-    api("/api/categories", { method: "PATCH", body: { groupOrder: order } }).then(catsChanged).catch((e) => setErr(e.message));
+  // drag a line into any main category, or drag a whole main category
+  async function onDrop(d) {
+    if (d.kind === "line") {
+      const r = applyLineDrop(items, d); if (!r) return;
+      setItems(r.list);
+      try { await saveLineDrop(api, d.id, r, d.grp); catsChanged(); } catch (e) { setErr(e.message); }
+    } else {
+      const order = applyGroupDrop(groups, d);
+      setItems(order.flatMap((x) => items.filter((it) => it.grp === x)));
+      api("/api/categories", { method: "PATCH", body: { groupOrder: order } }).then(catsChanged).catch((e) => setErr(e.message));
+    }
   }
   function forget(ids) {
     const drop = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !ids.includes(Number(k))));
@@ -412,7 +416,7 @@ export function StartSheet({ ym, style, onClose, onDone }) {
   async function removeGroup(g) {
     const ids = items.filter((it) => it.grp === g).map((it) => it.id);
     if (!confirm(`Remove ${g} and the ${ids.length} ${ids.length === 1 ? "line" : "lines"} inside it? Past transactions are kept.`)) return;
-    try { await api("/api/categories", { method: "PATCH", body: { removeGroup: g } }); catsChanged(); forget(ids); setOrdering(null); }
+    try { await api("/api/categories", { method: "PATCH", body: { removeGroup: g } }); catsChanged(); forget(ids); }
     catch (e) { setErr(e.message); }
   }
   const groupTotal = (g) => items.filter((i) => i.grp === g).reduce((s, i) => s + total(i.id), 0);
@@ -432,27 +436,24 @@ export function StartSheet({ ym, style, onClose, onDone }) {
               <button className="small link" onClick={startOver}>Start over</button>
             </span>
           </div>
-          {groups.map((g, gi) => {
+          {groups.map((g) => {
             const list = items.filter((i) => i.grp === g);
             const inc = list[0]?.kind === "income";
             return (
-              <div key={g} className="plan-card">
+              <div key={g} className={"plan-card" + dnd.grpCls(g)} data-grp={g} {...(inc ? {} : { "data-movable": "" })}>
                 <div className="plan-head">
-                  <span className="plan-title">{g}</span>
-                  {ordering === g ? (
+                  <span className="row" style={{ gap: 2 }}>{ordering && !inc && <span {...dnd.handle("group", g, g)}>≡</span>}<span className="plan-title">{g}</span></span>
+                  {ordering ? (
                     <span className="row" style={{ gap: 6 }}>
-                      <MoveArrows name={g} first={gi === 0} last={gi === groups.length - 1} onMove={(d) => moveGroup(g, d)} />
                       <button className="icon-btn" aria-label={`Rename ${g}`} style={{ width: 34, height: 34 }} onClick={() => setRenaming(g)}><Icon name="pen" size={15} /></button>
                       <button className="icon-btn" aria-label={`Remove ${g}`} style={{ width: 34, height: 34, color: "var(--bad)" }} onClick={() => removeGroup(g)}><Icon name="trash" size={15} /></button>
                     </span>
                   ) : <span className="plan-col">Planned</span>}
                 </div>
-                {ordering === g ? list.map((i, n, arr) => (
-                  <div key={i.id} className="plan-row">
-                    <span className="plan-name">{i.name}</span>
+                {ordering ? list.map((i) => (
+                  <div key={i.id} className={"plan-row" + dnd.lineCls(i.id, g)} data-line-id={i.id} data-line-grp={g}>
+                    <span className="row" style={{ gap: 2, justifyContent: "flex-start", flex: 1, minWidth: 0 }}><span {...dnd.handle("line", i.id, i.name)}>≡</span><span className="plan-name">{i.name}</span></span>
                     <span className="row" style={{ gap: 6 }}>
-                      <MoveArrows name={i.name} first={n === 0} last={n === arr.length - 1} onMove={(d) => { const next = moveLine(items, i.id, d); if (next) setItems(next); }} />
-                      <button className="icon-btn" aria-label={`Move ${i.name} to another main category`} style={{ width: 34, height: 34 }} onClick={() => setMoveTo(i)}>⇄</button>
                       <button className="icon-btn" aria-label={`Rename ${i.name}`} style={{ width: 34, height: 34 }} onClick={() => setEditCat(i)}><Icon name="pen" size={15} /></button>
                       <button className="icon-btn" aria-label={`Remove ${i.name}`} style={{ width: 34, height: 34, color: "var(--bad)" }} onClick={() => removeLine(i)}><Icon name="trash" size={15} /></button>
                     </span>
@@ -496,9 +497,9 @@ export function StartSheet({ ym, style, onClose, onDone }) {
                     )}
                   </div>
                 ))}
-                <div className="plan-foot">
+                <div className={"plan-foot" + dnd.endCls(g)}>
                   <button className="small link" onClick={() => setAdding({ group: g })}>Add Item</button>
-                  <button className="small link" style={ordering === g ? { color: "var(--good)" } : {}} onClick={() => setOrdering(ordering === g ? null : g)}>{ordering === g ? "✓ Done" : "✎ Edit"}</button>
+                  <button className="small link" style={ordering ? { color: "var(--good)" } : {}} onClick={() => setOrdering(ordering ? null : true)}>{ordering ? "✓ Done" : "✎ Edit"}</button>
                   <span className="small muted num">{money(groupTotal(g), true)}</span>
                 </div>
               </div>
@@ -567,15 +568,11 @@ export function StartSheet({ ym, style, onClose, onDone }) {
           </Sheet>
         );
       })()}
-      {moveTo && <MoveToSheet cat={moveTo} categories={items} onClose={() => setMoveTo(null)} onSaved={(c) => {
-        setMoveTo(null); setOrdering(c.grp);
-        const rest = items.filter((x) => x.id !== c.id); const at = rest.map((x) => x.grp).lastIndexOf(c.grp);
-        rest.splice(at < 0 ? rest.length : at + 1, 0, { ...moveTo, ...c }); setItems(rest);
-      }} />}
+      {dnd.ghost}
       {showTl && <Timeline title={`${name} timeline`} onClose={() => setShowTl(false)} rows={(items || []).flatMap((i) => parts[i.id]?.length ? parts[i.id].map((p) => ({ date: p.date, name: i.name, amount: Number(p.amount) || 0, income: i.kind === "income" })) : [{ date: null, name: i.name, amount: Number(vals[i.id]) || 0, income: i.kind === "income" }])} />}
       {renaming && <GroupEditor group={renaming} onClose={() => setRenaming(null)} onSaved={() => {
         setRenaming(null);
-        api("/api/categories").then((r) => { const byId = Object.fromEntries(r.items.map((x) => [x.id, x.grp])); setItems(items.map((x) => ({ ...x, grp: byId[x.id] || x.grp }))); setOrdering(null); }).catch(() => {});
+        api("/api/categories").then((r) => { const byId = Object.fromEntries(r.items.map((x) => [x.id, x.grp])); setItems(items.map((x) => ({ ...x, grp: byId[x.id] || x.grp }))); }).catch(() => {});
       }} />}
     </Sheet>
   );

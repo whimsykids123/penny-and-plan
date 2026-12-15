@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import { api, money, Icon, fmtDate } from "./ui";
 import { THEMES } from "@/lib/themes";
-import { CategoryEditor, GroupEditor, MainCategoryEditor, MoveArrows, moveLine } from "./Categories";
+import { CategoryEditor, GroupEditor, MainCategoryEditor, catsChanged } from "./Categories";
+import { useDrag, applyLineDrop, saveLineDrop, applyGroupDrop } from "./Drag";
 import Customize from "./Customize";
 import RequestSheet from "./Request";
 
@@ -12,6 +13,16 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
   const [aiKey, setAiKey] = useState("");
   const [newCat, setNewCat] = useState({ name: "", grp: "", kind: "expense" });
   const [catEdit, setCatEdit] = useState(null);
+  const [localCats, setLocalCats] = useState(null); // just-dragged order
+  useEffect(() => { setLocalCats(null); }, [categories]);
+  const dnd = useDrag(async (d) => {
+    const cats = localCats || categories;
+    try {
+      if (d.kind === "line") { const r = applyLineDrop(cats, d); if (!r) return; setLocalCats(r.list); await saveLineDrop(api, d.id, r, d.grp); }
+      else { const order = applyGroupDrop([...new Set(cats.map((c) => c.grp))], d); setLocalCats(order.flatMap((g) => cats.filter((c) => c.grp === g))); await api("/api/categories", { method: "PATCH", body: { groupOrder: order } }); }
+      catsChanged(); refresh();
+    } catch (e) { toast(e.message); }
+  });
   const [groupEdit, setGroupEdit] = useState(null);
   const [mainAdd, setMainAdd] = useState(false);
   const [request, setRequest] = useState(false);
@@ -39,7 +50,8 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
   async function removeCat(c) {
     if (confirm(`Remove ${c.name}? Past transactions are kept.`)) { await api("/api/categories", { method: "PATCH", body: { id: c.id, archived: true } }); refresh(); }
   }
-  const groups = [...new Set(categories.map((c) => c.grp))];
+  const cats = localCats || categories;
+  const groups = [...new Set(cats.map((c) => c.grp))];
   const links = accounts ? [...new Map(accounts.map((a) => [a.link_id, a.institution])).entries()] : [];
 
   return (
@@ -100,11 +112,11 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
       <div className="card stack">
         <h3>Categories</h3>
         {groups.map((g) => (
-          <div key={g}>
-            <div className="row" style={{ margin: "6px 0" }}><span className="small muted" style={{ fontWeight: 700 }}>{g}</span><span className="row" style={{ gap: 12 }}><button className="small link" onClick={() => setCatEdit({ group: g })}>＋ Add</button><button className="small link" onClick={() => setGroupEdit(g)}>Rename</button></span></div>
-            {categories.filter((c) => c.grp === g).map((c, i, arr) => (
-              <div key={c.id} className="row" style={{ padding: "6px 0", gap: 8 }}>
-                <span className="row" style={{ gap: 10, justifyContent: "flex-start", flex: 1 }}><MoveArrows name={c.name} first={i === 0} last={i === arr.length - 1} onMove={(d) => moveLine(categories, c.id, d)} /><span>{c.name}</span></span>
+          <div key={g} className={dnd.grpCls(g)} data-grp={g} {...(cats.find((c) => c.grp === g)?.kind === "expense" ? { "data-movable": "" } : {})}>
+            <div className="row" style={{ margin: "6px 0" }}><span className="row" style={{ gap: 2 }}>{cats.find((c) => c.grp === g)?.kind === "expense" && <span {...dnd.handle("group", g, g)}>≡</span>}<span className="small muted" style={{ fontWeight: 700 }}>{g}</span></span><span className="row" style={{ gap: 12 }}><button className="small link" onClick={() => setCatEdit({ group: g })}>＋ Add</button><button className="small link" onClick={() => setGroupEdit(g)}>Rename</button></span></div>
+            {cats.filter((c) => c.grp === g).map((c) => (
+              <div key={c.id} className={"row" + dnd.lineCls(c.id, g)} data-line-id={c.id} data-line-grp={g} style={{ padding: "6px 0", gap: 8 }}>
+                <span className="row" style={{ gap: 4, justifyContent: "flex-start", flex: 1 }}>{c.kind !== "transfer" && <span {...dnd.handle("line", c.id, c.name)}>≡</span>}<span>{c.name}</span></span>
                 <span className="row" style={{ gap: 12 }}><button className="small link" onClick={() => setCatEdit({ cat: c })}>Edit</button><button className="small link" style={{ color: "var(--bad)" }} onClick={() => removeCat(c)}>Remove</button></span>
               </div>
             ))}
@@ -117,6 +129,7 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
         </div>
         <button className="btn sm secondary" style={{ width: "100%" }} onClick={addCat}><Icon name="plus" size={16} /> Add category</button>
         <button className="btn sm ghost" style={{ width: "100%" }} onClick={() => setMainAdd(true)}><Icon name="plus" size={16} /> Add main category</button>
+        {dnd.ghost}
         {catEdit && <CategoryEditor cat={catEdit.cat} defaultGroup={catEdit.group} categories={categories} onClose={() => setCatEdit(null)} onSaved={() => { setCatEdit(null); refresh(); toast("Saved"); }} />}
         {groupEdit && <GroupEditor group={groupEdit} onClose={() => setGroupEdit(null)} onSaved={() => { setGroupEdit(null); refresh(); toast("Main category renamed"); }} />}
         {mainAdd && <MainCategoryEditor onClose={() => setMainAdd(false)} onSaved={() => { setMainAdd(false); refresh(); toast("Main category added"); }} />}
