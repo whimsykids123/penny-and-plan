@@ -2,11 +2,16 @@
 import { useEffect, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, monthLabel } from "./ui";
 import { CatOptions as CatOpts, CatSelect } from "./Categories";
+import TxRow from "./TxRow";
 
 export default function Activity({ ym, filter, setFilter, categories, latestOpen, refresh, openTx, version, toast, showCash = true }) {
   const [items, setItems] = useState(null);
   const [q, setQ] = useState("");
   const [dupeCount, setDupeCount] = useState(0);
+  const [newCount, setNewCount] = useState(0); // still need a category
+  useEffect(() => { api(`/api/transactions?ym=${ym}&uncategorized=1`).then((r) => setNewCount(r.items.length)).catch(() => {}); }, [ym, version]);
+  const [listBy, setListByState] = useState(() => { try { return localStorage.getItem("pp:listBy") || "line"; } catch { return "line"; } });
+  const setListBy = (v) => { setListByState(v); try { localStorage.setItem("pp:listBy", v); } catch {} };
   const [account, setAccount] = useState("");
   const [accounts, setAccounts] = useState([]);
   useEffect(() => { api("/api/accounts").then((r) => setAccounts(r.accounts || [])).catch(() => {}); }, []);
@@ -34,7 +39,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
     <div className="page">
       <div className="seg">
         <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>All</button>
-        <button className={filter === "uncategorized" ? "on" : ""} onClick={() => setFilter("uncategorized")}>Uncategorized</button>
+        <button className={filter === "uncategorized" ? "on" : ""} onClick={() => setFilter("uncategorized")}>New{newCount ? ` (${newCount})` : ""}</button>
         {showCash && <button className={filter === "cash" ? "on" : ""} onClick={() => setFilter("cash")}>Cash</button>}
         <button className={filter === "review" ? "on" : ""} onClick={() => setFilter("review")}>Review</button>
       </div>
@@ -56,30 +61,23 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
       {filter === "review" && (
         <div className="banner"><Icon name="inbox" /><span className="grow">These came in after their month was closed. Choose which month each belongs to.</span></div>
       )}
-      {filter === "all" && items && shown.length > 0 ? (
+      {filter === "all" && items && shown.length > 0 && (
+        <div className="row" style={{ justifyContent: "flex-end", gap: 6, marginBottom: -4 }}>
+          <span className="small muted">List by</span>
+          {[["line", "Budget line"], ["date", "Date"]].map(([k, l]) => <button key={k} className="chip" style={{ padding: "4px 10px", ...(listBy === k ? { background: "var(--primary)", color: "var(--surface)", borderColor: "var(--primary)" } : {}) }} onClick={() => setListBy(k)}>{l}</button>)}
+        </div>
+      )}
+      {filter === "all" && items && shown.length > 0 && listBy === "line" ? (
         <Grouped items={shown} categories={categories} openTx={openTx} showCash={showCash} />
       ) : (
       <div className="card">
         {!items && <div className="empty"><span className="spin" /></div>}
-        {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All categorized. Nice!" : filter === "cash" ? "No cash transactions this month." : "No transactions this month yet."}</div>}
+        {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All caught up — every transaction has a category." : filter === "cash" ? "No cash transactions this month." : "No transactions this month yet."}</div>}
         {shown.map((t) => (
           filter === "review" ? (
             <ReviewRow key={t.id} t={t} latestOpen={latestOpen} categories={categories} refresh={refresh} toast={toast} />
-          ) : filter === "uncategorized" ? (
-            <div key={t.id} className="tx" style={{ flexWrap: "wrap" }}>
-              <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.account_name ? ` · ${t.account_name}` : ""}</div></span>
-              <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
-              <CatSelect style={{ marginTop: 8 }} value="" onChange={(v) => v && quickCat(t, v)} categories={categories} />
-            </div>
           ) : (
-            <button key={t.id} className="tx" onClick={() => openTx(t)}>
-              <span className="tx-icon">{(catName(t.category_id) || "?").slice(0, 1)}</span>
-              <span className="tx-main">
-                <div className="tx-desc">{t.description}</div>
-                <div className="tx-meta">{fmtDate(t.date)} · {catName(t.category_id) || <span className="tag">Uncategorized</span>}{t.source !== "cash" && t.account_name ? ` · ${t.account_name}` : ""}{t.source === "cash" && showCash && <CashTag />}</div>
-              </span>
-              <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
-            </button>
+            <TxRow key={t.id} t={t} categories={categories} onOpen={openTx} showCash={showCash} />
           )
         ))}
       </div>
@@ -116,12 +114,7 @@ function Grouped({ items, categories, openTx, showCash }) {
                 <span className="row" style={{ gap: 6 }}><span className={"chev" + (isOpen ? " open" : "")}><Icon name="chevR" size={14} /></span><b style={{ fontWeight: 700 }}>{c.name}</b><span className="small muted">({txs.length})</span></span>
                 <b className={"num " + (sum > 0 ? "good" : "")}>{money(sum, true)}</b>
               </button>
-              {isOpen && txs.map((t) => (
-                <button key={t.id} className="tx" style={{ paddingLeft: 20 }} onClick={() => openTx(t)}>
-                  <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.source !== "cash" && t.account_name ? ` · ${t.account_name}` : ""}{t.note ? ` · ${t.note}` : ""}{t.source === "cash" && showCash && <CashTag />}</div></span>
-                  <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
-                </button>
-              ))}
+              {isOpen && txs.map((t) => <TxRow key={t.id} t={t} categories={categories} onOpen={openTx} showCash={showCash} indent />)}
             </div>
           );
         })}

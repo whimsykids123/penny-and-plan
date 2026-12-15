@@ -236,6 +236,8 @@ export function StartSheet({ ym, style, onClose, onDone }) {
   const [adding, setAdding] = useState(false);
   const [reps, setReps] = useState({});
   const [ordering, setOrdering] = useState(null); // main category being reordered
+  const [openLine, setOpenLine] = useState({}); // lines showing their dates
+  const [focusId, setFocusId] = useState(null); // amount being typed
   const [saveState, setSaveState] = useState("");
   const loaded = useRef(false), timer = useRef(null); // category id → { freq, weekday, anchor, amount, open }
   const { name } = monthLabel(ym);
@@ -312,91 +314,106 @@ export function StartSheet({ ym, style, onClose, onDone }) {
     catch (e) { setErr(e.message); setBusy(false); }
   }
   const groups = items ? [...new Set(items.map((i) => i.grp))] : [];
+  const groupTotal = (g) => items.filter((i) => i.grp === g).reduce((s, i) => s + total(i.id), 0);
+  const toggle = (id) => setOpenLine({ ...openLine, [id]: !openLine[id] });
   return (
-    <Sheet title={`Start ${name}`} onClose={onClose}>
+    <Sheet title={`Start ${name}`} onClose={onClose} full>
       {!items ? <div className="empty"><span className="spin" /></div> : (
         <div className="stack">
-          {saveState === "restored" ? (
-            <div className="banner good"><Icon name="check" /><span className="grow">Picked up where you left off.</span><button className="small link" onClick={startOver}>Start over</button></div>
-          ) : (
-            <div className="banner"><Icon name="sparkle" /><span className="grow">Suggested from your past spending, broken out by date. Change any date or amount.</span></div>
-          )}
-          {(saveState === "saving" || saveState === "saved") && <div className="row small muted"><button className="small link" onClick={startOver}>Start over</button><span>{saveState === "saving" ? "Saving…" : "✓ Saved — you can leave and come back"}</span></div>}
-          {groups.map((g) => (
-            <div key={g} className="card">
-              <div className="row" style={{ marginBottom: 6 }}>
-                <h3 style={{ margin: 0 }}>{g}</h3>
-                {items.filter((i) => i.grp === g).length > 1 && <button className="small link" style={ordering === g ? { color: "var(--good)" } : {}} onClick={() => setOrdering(ordering === g ? null : g)}>{ordering === g ? "✓ Done" : "⇅ Reorder"}</button>}
-              </div>
-              {ordering === g && items.filter((i) => i.grp === g).map((i, n, arr) => (
-                <div key={i.id} className="row" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
-                  <b style={{ fontWeight: 600 }}>{i.name}</b>
-                  <MoveArrows name={i.name} first={n === 0} last={n === arr.length - 1} onMove={(d) => { const next = moveLine(items, i.id, d); if (next) setItems(next); }} />
+          {/* always in view: how much is left to give a job */}
+          <div className="plan-top">
+            <span className={"plan-left num" + (left === 0 ? " zero" : left < 0 ? " over" : "")}>
+              {left === 0 ? "It's a zero-based budget!" : left > 0 ? <><b>{money(left, true)}</b> left to budget</> : <><b>{money(-left, true)}</b> over budget</>}
+            </span>
+            <span className="row small muted" style={{ gap: 10 }}>
+              <span>{saveState === "saving" ? "Saving…" : saveState ? "✓ Saved" : ""}</span>
+              <button className="small link" onClick={startOver}>Start over</button>
+            </span>
+          </div>
+          {groups.map((g) => {
+            const list = items.filter((i) => i.grp === g);
+            const inc = list[0]?.kind === "income";
+            return (
+              <div key={g} className="plan-card">
+                <div className="plan-head">
+                  <span className="plan-title">{g}</span>
+                  <span className="plan-col">Planned</span>
                 </div>
-              ))}
-              {ordering !== g && items.filter((i) => i.grp === g).map((i) => (
-                <div key={i.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line)" }}>
-                  <div className="row">
-                    <span style={{ flex: 1 }}><b style={{ fontWeight: 600 }}>{i.name}</b><div className="small muted">{i.basis}</div></span>
-                    {parts[i.id] ? <b className="num" style={{ width: 110, textAlign: "right" }}>{money(total(i.id), true)}</b> : (
-                      <input style={{ width: 110, textAlign: "right" }} inputMode="decimal" value={vals[i.id] ?? ""}
-                        onChange={(e) => setVals({ ...vals, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} placeholder="0" />
+                {ordering === g ? list.map((i, n, arr) => (
+                  <div key={i.id} className="plan-row">
+                    <span className="plan-name">{i.name}</span>
+                    <MoveArrows name={i.name} first={n === 0} last={n === arr.length - 1} onMove={(d) => { const next = moveLine(items, i.id, d); if (next) setItems(next); }} />
+                  </div>
+                )) : list.map((i) => (
+                  <div key={i.id} className="plan-item">
+                    <div className="plan-row">
+                      <button className="plan-name" onClick={() => toggle(i.id)}>
+                        {i.name}
+                        <span className="plan-sub">{reps[i.id] ? `${reps[i.id].freq === "weekly" ? "Weekly" : "Every 2 weeks"} on ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][reps[i.id].weekday]}` : parts[i.id]?.length > 1 ? parts[i.id].map((p) => (p.date ? fmtDate(p.date) : "?")).join(" · ") : parts[i.id]?.length === 1 && parts[i.id][0].date ? `Due ${fmtDate(parts[i.id][0].date)}` : i.basis === "no history" || i.basis === "new category" ? "" : i.basis}</span>
+                      </button>
+                      {parts[i.id] ? (
+                        <button className={"plan-amt num" + (inc ? " inc" : "")} onClick={() => toggle(i.id)}>{money(total(i.id), true)}</button>
+                      ) : (
+                        <input className={"plan-amt num" + (inc ? " inc" : "")} inputMode="decimal" placeholder="$0.00"
+                          value={focusId === i.id ? (vals[i.id] ?? "") : vals[i.id] ? money(Number(vals[i.id]), true) : ""}
+                          onFocus={(e) => { setFocusId(i.id); setTimeout(() => e.target.select(), 0); }} onBlur={() => setFocusId(null)} onChange={(e) => setVals({ ...vals, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} />
+                      )}
+                    </div>
+                    {openLine[i.id] && (
+                      <div className="plan-more stack">
+                        {(parts[i.id] || []).map((p, j) => (
+                          <div key={j} className="row" style={{ gap: 8 }}>
+                            <input type="date" style={{ flex: 1 }} value={p.date} onChange={(e) => setPart(i.id, j, "date", e.target.value)} />
+                            <input style={{ width: 96, textAlign: "right" }} inputMode="decimal" value={p.amount} placeholder="0" onChange={(e) => setPart(i.id, j, "amount", e.target.value.replace(/[^\d.]/g, ""))} />
+                            <button className="icon-btn" aria-label="Remove date" onClick={() => removePart(i.id, j)}><Icon name="x" size={14} /></button>
+                          </div>
+                        ))}
+                        <div className="row" style={{ justifyContent: "flex-start", gap: 16 }}>
+                          <button className="small link" onClick={() => addPart(i.id)}>{parts[i.id] ? "+ Add a date" : "+ Split by date"}</button>
+                          <button className="small link" onClick={() => reps[i.id] ? setReps({ ...reps, [i.id]: { ...reps[i.id], open: !reps[i.id].open } }) : setRep(i.id, { open: true, amount: parts[i.id]?.[0]?.amount || vals[i.id] || "" })}>↻ Repeats weekly / every 2 weeks</button>
+                        </div>
+                        {reps[i.id]?.open && (
+                          <div className="card flat stack" style={{ padding: 10, gap: 8 }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                              {[["weekly", "Weekly"], ["biweekly", "Every 2 weeks"]].map(([k, l]) => <button key={k} className="chip" style={reps[i.id].freq === k ? ON : {}} onClick={() => setRep(i.id, { freq: k })}>{l}</button>)}
+                            </div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, n) => <button key={d} className="chip" style={Number(reps[i.id].weekday) === n ? ON : {}} onClick={() => setRep(i.id, { weekday: n })}>{d}</button>)}
+                            </div>
+                            {reps[i.id].freq === "biweekly" && (
+                              <div className="row" style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
+                                <span className="small muted">First one this month:</span>
+                                {firstTwo(reps[i.id].weekday).map((d) => <button key={d} className="chip" style={reps[i.id].anchor === d ? ON : {}} onClick={() => setRep(i.id, { anchor: d })}>{fmtDate(d)}</button>)}
+                              </div>
+                            )}
+                            <div className="row" style={{ gap: 8 }}>
+                              <span className="small muted" style={{ flex: 1 }}>Amount each time</span>
+                              <input style={{ width: 110, textAlign: "right" }} inputMode="decimal" placeholder="0" value={reps[i.id].amount} onChange={(e) => setRep(i.id, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
+                            </div>
+                            <div className="row">
+                              <button className="small link" style={{ color: "var(--bad)" }} onClick={() => stopRep(i.id)}>Doesn't repeat</button>
+                              <button className="small link" onClick={() => setReps({ ...reps, [i.id]: { ...reps[i.id], open: false } })}>✓ Done</button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
-                  {parts[i.id] && parts[i.id].map((p, j) => (
-                    <div key={j} className="row" style={{ gap: 8, marginTop: 6, paddingLeft: 8 }}>
-                      <input type="date" style={{ flex: 1 }} value={p.date} onChange={(e) => setPart(i.id, j, "date", e.target.value)} />
-                      <input style={{ width: 100, textAlign: "right" }} inputMode="decimal" value={p.amount} placeholder="0" onChange={(e) => setPart(i.id, j, "amount", e.target.value.replace(/[^\d.]/g, ""))} />
-                      <button className="icon-btn" aria-label="Remove date" onClick={() => removePart(i.id, j)}><Icon name="x" size={14} /></button>
-                    </div>
-                  ))}
-                  {reps[i.id]?.open && (
-                    <div className="card flat stack" style={{ padding: 10, marginTop: 8, gap: 8 }}>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                        {[["weekly", "Weekly"], ["biweekly", "Every 2 weeks"]].map(([k, l]) => (
-                          <button key={k} className="chip" style={reps[i.id].freq === k ? ON : {}} onClick={() => setRep(i.id, { freq: k })}>{l}</button>
-                        ))}
-                      </div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, n) => (
-                          <button key={d} className="chip" style={Number(reps[i.id].weekday) === n ? ON : {}} onClick={() => setRep(i.id, { weekday: n })}>{d}</button>
-                        ))}
-                      </div>
-                      {reps[i.id].freq === "biweekly" && (
-                        <div className="row" style={{ justifyContent: "flex-start", gap: 6, flexWrap: "wrap" }}>
-                          <span className="small muted">First one this month:</span>
-                          {firstTwo(reps[i.id].weekday).map((d) => (
-                            <button key={d} className="chip" style={reps[i.id].anchor === d ? ON : {}} onClick={() => setRep(i.id, { anchor: d })}>{fmtDate(d)}</button>
-                          ))}
-                        </div>
-                      )}
-                      <div className="row" style={{ gap: 8 }}>
-                        <span className="small muted" style={{ flex: 1 }}>Amount each time</span>
-                        <input style={{ width: 110, textAlign: "right" }} inputMode="decimal" placeholder="0" value={reps[i.id].amount} onChange={(e) => setRep(i.id, { amount: e.target.value.replace(/[^\d.]/g, "") })} />
-                      </div>
-                      <div className="small muted">We'll remember this for next month too. You can still change any date or amount above.</div>
-                      <button className="small link" style={{ alignSelf: "flex-start" }} onClick={() => setReps({ ...reps, [i.id]: { ...reps[i.id], open: false } })}>✓ Done</button>
-                    </div>
-                  )}
-                  <div className="row" style={{ justifyContent: "flex-start", gap: 16, marginTop: 6 }}>
-                    <button className="small link" onClick={() => addPart(i.id)}>{parts[i.id] ? "+ Add another date" : "+ Break out by date"}</button>
-                    {!reps[i.id]?.open && <button className="small link" onClick={() => reps[i.id] ? setReps({ ...reps, [i.id]: { ...reps[i.id], open: true } }) : setRep(i.id, { open: true, amount: parts[i.id]?.[0]?.amount || vals[i.id] || "" })}>↻ {reps[i.id] ? (reps[i.id].freq === "weekly" ? "Weekly" : "Every 2 weeks") + " on " + ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][reps[i.id].weekday] : "Weekly / every 2 weeks"}</button>}
-                  </div>
+                ))}
+                <div className="plan-foot">
+                  <button className="small link" onClick={() => setAdding({ group: g })}>Add Item</button>
+                  {list.length > 1 && <button className="small link" style={ordering === g ? { color: "var(--good)" } : {}} onClick={() => setOrdering(ordering === g ? null : g)}>{ordering === g ? "✓ Done" : "⇅ Reorder"}</button>}
+                  <span className="small muted num">{money(groupTotal(g), true)}</span>
                 </div>
-              ))}
-            </div>
-          ))}
-          <button className="btn ghost" onClick={() => setAdding(true)}><Icon name="plus" size={18} /> New category</button>
-          {style === "zero" && (
-            <div className={"banner" + (left === 0 ? " good" : left < 0 ? " warn" : "")}>
-              <span className="grow num">{left === 0 ? "Every dollar has a job" : left > 0 ? `${money(left)} left to budget` : `${money(-left)} over your income`}</span>
-            </div>
-          )}
+              </div>
+            );
+          })}
+          <button className="plan-add" onClick={() => setAdding({ group: "" })}><Icon name="plus" size={16} /> Add Group</button>
           {err && <div className="error">{err}</div>}
-          <button className="btn" onClick={go} disabled={busy}>{busy ? <span className="spin" /> : `Start ${name}`}</button>
+          <div className="plan-go"><button className="btn" onClick={go} disabled={busy}>{busy ? <span className="spin" /> : `Start ${name}`}</button></div>
         </div>
       )}
-      {adding && <CategoryEditor categories={items || []} onClose={() => setAdding(false)} onSaved={(c) => {
+      {adding && <CategoryEditor categories={items || []} defaultGroup={adding.group || undefined} onClose={() => setAdding(false)} onSaved={(c) => {
         setAdding(false);
         if (c) { setItems([...items, { ...c, suggested: 0, basis: "new category", parts: null }]); setVals({ ...vals, [c.id]: "" }); }
       }} />}

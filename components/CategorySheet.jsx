@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, todayIso } from "./ui";
+import TxRow from "./TxRow";
 import { DAYS, FREQS, occurrences, describe, matchExpected, ord } from "@/lib/schedule";
 
 // Tap a budget line: schedule (how often / which day), expected dates, and every transaction with its date
@@ -84,13 +85,7 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
           <h3>Transactions</h3>
           {!items && <span className="spin" />}
           {items && items.length === 0 && <div className="empty">No transactions yet.</div>}
-          {items && items.map((t) => (
-            <button key={t.id} className="tx" onClick={() => { onClose(); openTx(t); }}>
-              <span className="tx-icon" style={{ fontSize: 12, lineHeight: 1.1, textAlign: "center" }}>{new Date(String(t.date).slice(0, 10) + "T12:00:00").toLocaleDateString("en-US", { month: "short" })}<br />{Number(String(t.date).slice(8, 10))}</span>
-              <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{t.source === "cash" ? "Paid in cash" : t.account_name || (t.source === "photo" ? "Statement" : "Added by hand")}</div></span>
-              <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
-            </button>
-          ))}
+          {items && items.map((t) => <TxRow key={t.id} t={t} categories={[cat]} onOpen={(x) => { onClose(); openTx(x); }} />)}
         </div>
       </div>
     </Sheet>

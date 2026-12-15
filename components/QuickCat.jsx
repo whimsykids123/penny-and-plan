@@ -9,6 +9,9 @@ export default function QuickCat({ tx, categories, onClose, onDone, onMore, toas
   const [guess, setGuess] = useState(null);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [month, setMonth] = useState(null); // planned / spent for each line this month
+  useEffect(() => { if (tx.ym) api(`/api/month?ym=${tx.ym}`).then((r) => setMonth(Object.fromEntries((r.categories || []).map((c) => [c.id, c])))).catch(() => {}); }, []);
+  const leftOf = (c) => { const m = month?.[c.id]; if (!m || !m.planned) return null; return m.planned - m.actual; };
   const income = Number(tx.amount) > 0;
 
   useEffect(() => {
@@ -53,13 +56,17 @@ export default function QuickCat({ tx, categories, onClose, onDone, onMore, toas
         )}
         {categories.length > 10 && <input placeholder="Search categories" value={find} onChange={(e) => setFind(e.target.value)} />}
         {groups.map((g) => (
-          <div key={g}>
-            <div className="small muted" style={{ fontWeight: 700, margin: "4px 0 6px" }}>{g}</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              {list.filter((c) => c.grp === g).map((c) => (
-                <button key={c.id} className="chip" disabled={busy} style={{ padding: "10px 14px", fontSize: 14, ...(c.id === tx.category_id ? on : {}) }} onClick={() => pick(c)}>{c.name}</button>
-              ))}
-            </div>
+          <div key={g} className="pick-group">
+            <div className="pick-head">{g}</div>
+            {list.filter((c) => c.grp === g).map((c) => {
+              const left = leftOf(c), inc = c.kind === "income", on = c.id === tx.category_id;
+              return (
+                <button key={c.id} className={"pick-row" + (on ? " on" : "")} disabled={busy} onClick={() => pick(c)}>
+                  <span className="pick-name">{on && "✓ "}{c.name}</span>
+                  {left !== null && <span className={"pick-left num" + (left < 0 ? " bad" : "")}>{money(Math.abs(left))} {inc ? (left > 0 ? "to come" : "received") : left < 0 ? "over" : "left"}</span>}
+                </button>
+              );
+            })}
           </div>
         ))}
         {list.length === 0 && <div className="empty">No category by that name.</div>}
