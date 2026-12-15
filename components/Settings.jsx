@@ -50,7 +50,7 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
       </button>
       <button className="option" onClick={() => window.dispatchEvent(new Event("pp:dupes"))}>
         <span className="oi"><Icon name="inbox" /></span>
-        <span><b>Find duplicates</b><span className="small muted">Remove purchases that came in twice (bank feed + a statement upload).</span></span>
+        <span><b>Counted twice?</b><span className="small muted">Find duplicates and transfers between your accounts (card payments) so money counts once.</span></span>
       </button>
       {request && <RequestSheet user={user} onClose={() => setRequest(false)} />}
       <div className="card">

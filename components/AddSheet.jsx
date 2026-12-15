@@ -198,8 +198,17 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
         setProgress("Checking for duplicates…");
         try {
           const signed = all.map((r) => ({ date: r.date, description: r.description, amount: (r.dir === "in" ? 1 : -1) * Number(r.amount) }));
-          const d = await api("/api/dupes/check", { body: { rows: signed } });
+          const upAcc = [...new Set([...(rows || base || []), ...all].map((r) => Number(r.account_id)).filter(Boolean))];
+          const d = await api("/api/dupes/check", { body: { rows: signed.map((x, i) => ({ ...x, account_id: all[i].account_id })), uploadAccounts: upAcc } });
           all = all.map((r, i) => (d.matches[i] ? { ...r, include: false, dupe: d.matches[i] } : r));
+          // payments between your own accounts: count them once
+          all = all.map((r, i) => {
+            const t = d.transfers?.[i];
+            if (!t || r.dupe) return r;
+            if (t.booked) return { ...r, category_id: d.transferCat ? String(d.transferCat) : r.category_id, guessed: undefined, xfer: t.in ? "in" : "counted", xferTo: t.target };
+            const wasTransfer = d.transferCat && String(r.category_id) === String(d.transferCat);
+            return { ...r, category_id: wasTransfer ? "" : r.category_id, guessed: wasTransfer ? undefined : r.guessed, xfer: "missing", xferTo: t.target };
+          });
         } catch {}
         // the same line twice in what's being uploaded now (e.g. overlapping statements)
         const seen = new Set((rows || base || []).map((r) => `${r.date}|${r.dir}|${Number(r.amount)}|${r.description}`));
@@ -302,6 +311,13 @@ function Photo({ ym, categories, onDone, toast, history, aiOn }) {
                 <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={r.include} onChange={(e) => upd(i, "include", e.target.checked)} style={{ width: 20, height: 20 }} /> Include</label>
                 <b className={"num " + (r.dir === "in" ? "good" : "")}>{r.dir === "in" ? "+" : "-"}{money(r.amount, true)}</b>
               </div>
+              {r.xfer && (
+                <div className="small" style={{ color: r.xfer === "missing" ? "var(--accent)" : "var(--good)", fontWeight: 700 }}>
+                  {r.xfer === "in" ? "↔ Payment received on this card — set to Transfers so it isn't counted as income."
+                    : r.xfer === "counted" ? `↔ Payment to ${r.xferTo || "another of your accounts"} — its purchases are already in the app, so this is set to Transfers and not counted twice.`
+                    : `⚠ Payment to ${r.xferTo || "a card"} whose purchases aren't in the app — so this payment IS the spending. Pick what it was for, or upload that card's statement and set this to Transfers.`}
+                </div>
+              )}
               {r.dupe && <div className="small" style={{ color: "var(--accent)", fontWeight: 700 }}>⚠ Possible duplicate — already in {r.dupe.source === "bank" ? `from ${r.dupe.account_name || "your bank feed"}` : r.dupe.source === "upload" ? "this upload" : "from an earlier upload"} ({fmtDateShort(r.dupe.date)}{r.dupe.description && r.dupe.description !== r.description ? ` · ${r.dupe.description}` : ""}). Check Include only if it's a separate purchase.</div>}
               <input value={r.description} onChange={(e) => upd(i, "description", e.target.value)} />
               <div className="grid2">

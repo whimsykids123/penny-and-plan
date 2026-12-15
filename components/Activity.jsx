@@ -10,7 +10,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
   const [account, setAccount] = useState("");
   const [accounts, setAccounts] = useState([]);
   useEffect(() => { api("/api/accounts").then((r) => setAccounts(r.accounts || [])).catch(() => {}); }, []);
-  useEffect(() => { api("/api/dupes").then((r) => setDupeCount(r.pairs.length)).catch(() => {}); }, [version]);
+  useEffect(() => { Promise.all([api("/api/dupes").catch(() => ({ pairs: [] })), api("/api/transfers").catch(() => ({ issues: [] }))]).then(([a, b]) => setDupeCount(a.pairs.length + b.issues.length)); }, [version]);
 
   useEffect(() => {
     setItems(null);
@@ -40,7 +40,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
       </div>
       {dupeCount > 0 && (
         <button className="banner" style={{ width: "100%", textAlign: "left" }} onClick={() => window.dispatchEvent(new Event("pp:dupes"))}>
-          <Icon name="inbox" /><span className="grow"><b>{dupeCount} possible duplicate{dupeCount === 1 ? "" : "s"}</b> — the same purchase came in twice. Tap to review and remove.</span><Icon name="chevR" size={16} />
+          <Icon name="inbox" /><span className="grow"><b>{dupeCount} thing{dupeCount === 1 ? "" : "s"} may be counted twice</b> — duplicates or transfers between your accounts. Tap to review.</span><Icon name="chevR" size={16} />
         </button>
       )}
       {filter !== "review" && (

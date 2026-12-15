@@ -150,7 +150,7 @@ export default function App() {
         onClose={() => setAdd(null)} onDone={() => { setAdd(null); refresh(); }} toast={toast} />}
       {tx && <QuickCat tx={tx} categories={cats} onClose={() => setTx(null)} onDone={() => { setTx(null); refresh(); }} onMore={() => { setTxFull(tx); setTx(null); }} toast={toast} />}
       {txFull && <TxSheet tx={txFull} categories={cats} onClose={() => setTxFull(null)} onDone={() => { setTxFull(null); refresh(); }} toast={toast} />}
-      {dupes && <DupesSheet onClose={() => setDupes(false)} onDone={() => { setDupes(false); refresh(); }} toast={toast} />}
+      {dupes && <DupesSheet categories={cats} onClose={() => setDupes(false)} onDone={() => { setDupes(false); refresh(); }} toast={toast} />}
       <Toast text={toastText} />
     </div>
   );
