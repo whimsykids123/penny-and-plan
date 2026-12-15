@@ -21,12 +21,25 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
   const [draftLines, setDraftLines] = useState(0);
   useEffect(() => { api("/api/draft").then((r) => setDraftLines(r.draft ? r.draft.rows.length : 0)).catch(() => {}); }, [data]);
 
+  const [groupOrder, setGroupOrder] = useState(null);
+  const [timeline, setTimeline] = useState(false);
   if (!data) return <div className="page"><div className="empty"><span className="spin" /></div></div>;
 
   const status = data.month?.status;
   const exp = data.categories.filter((c) => c.kind === "expense");
   const inc = data.categories.filter((c) => c.kind === "income");
-  const groups = [...new Set(exp.map((c) => c.grp))];
+  const saved = [...new Set(exp.map((c) => c.grp))];
+  // just-moved order shows right away, until the refreshed data catches up
+  const groups = groupOrder && groupOrder.length === saved.length && saved.every((g) => groupOrder.includes(g)) ? groupOrder : saved;
+  function moveGroup(g, d) {
+    const order = [...groups], i = order.indexOf(g), j = i + d;
+    if (j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    setGroupOrder(order);
+    const all = [...new Set(data.categories.map((c) => c.grp))];
+    const full = [...all.filter((x) => !order.includes(x)), ...order]; // income stays on top
+    api("/api/categories", { method: "PATCH", body: { groupOrder: full } }).then(() => { catsChanged(); refresh(); }).catch((e) => toast(e.message));
+  }
   const t = data.totals;
   const colors = theme.chart;
   const segs = exp.filter((c) => c.actual > 0).sort((a, b) => b.actual - a.actual);
@@ -127,13 +140,15 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
         </div>
       )}
 
-      <Group onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
-      {groups.map((g) => (
-        <Group onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
+      <Group onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
+      {groups.map((g, gi) => (
+        <Group onEditCat={(c) => setCatEdit({ cat: c })} onRemoved={refresh} onMoveGroup={(d) => moveGroup(g, d)} first={gi === 0} last={gi === groups.length - 1} onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
           toggle={() => setOpenGroups({ ...openGroups, [g]: openGroups[g] === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
       ))}
 
+      <button className="btn secondary" onClick={() => setTimeline(true)}><Icon name="list" size={18} /> Timeline</button>
       <button className="btn secondary" onClick={() => setMainAdd(true)}><Icon name="plus" size={18} /> Add main category</button>
+      {timeline && <Timeline title={`${name} timeline`} onClose={() => setTimeline(false)} rows={[...inc, ...exp].flatMap((c) => c.parts?.length ? c.parts.map((p) => ({ date: p.date, name: c.name, amount: Number(p.amount), income: c.kind === "income" })) : [{ date: null, name: c.name, amount: c.planned, income: c.kind === "income" }])} />}
       <button className="btn ghost" onClick={() => setClosing(true)}><Icon name="lock" size={18} /> Close {name}</button>
       {catEdit && <CategoryEditor cat={catEdit.cat} defaultGroup={catEdit.group} categories={data.categories} onClose={() => setCatEdit(null)} onSaved={() => { setCatEdit(null); refresh(); toast("Saved"); }} />}
       {groupEdit && <GroupEditor group={groupEdit} onClose={() => setGroupEdit(null)} onSaved={() => { setGroupEdit(null); refresh(); toast("Main category renamed"); }} />}
@@ -146,7 +161,7 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
   );
 }
 
-function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup , showCash = true }) {
+function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup, onMoveGroup, first, last, onEditCat, onRemoved, showCash = true }) {
   const planned = items.reduce((s, c) => s + c.planned, 0);
   const actual = items.reduce((s, c) => s + c.actual, 0);
   const [moving, setMoving] = useState(null); // ids in their new order while reordering
@@ -158,16 +173,30 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, 
     setMoving(ids);
     api("/api/categories", { method: "PATCH", body: { order: ids } }).then(() => window.dispatchEvent(new Event("pp:cats"))).catch(() => {});
   }
+  async function removeLine(c) {
+    if (!confirm(`Delete ${c.name}? Its past transactions are kept.`)) return;
+    await api("/api/categories", { method: "PATCH", body: { id: c.id, archived: true } }).catch(() => {});
+    setMoving(moving ? moving.filter((x) => x !== c.id) : null); catsChanged(); onRemoved?.();
+  }
+  async function removeGroup() {
+    if (!confirm(`Delete ${title} and the ${items.length} ${items.length === 1 ? "category" : "categories"} inside it? Past transactions are kept.`)) return;
+    await api("/api/categories", { method: "PATCH", body: { removeGroup: title } }).catch(() => {});
+    setMoving(null); catsChanged(); onRemoved?.();
+  }
   return (
     <div className="card">
-      <button className="group-head" style={{ width: "100%" }} onClick={toggle}>
-        <span className="row" style={{ gap: 8 }}><span className={"chev" + (open ? " open" : "")}><Icon name="chevR" size={16} /></span><span className="group-title">{title}</span></span>
-        <span className="small muted num">{money(actual)} / {money(planned)}</span>
-      </button>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="group-head" style={{ flex: 1, minWidth: 0 }} onClick={toggle}>
+          <span className="row" style={{ gap: 8 }}><span className={"chev" + (open ? " open" : "")}><Icon name="chevR" size={16} /></span><span className="group-title">{title}</span></span>
+          <span className="small muted num">{money(actual)} / {money(planned)}</span>
+        </button>
+        {onMoveGroup && <MoveArrows name={title} first={first} last={last} onMove={onMoveGroup} />}
+      </div>
       {open && <div className="row" style={{ justifyContent: "flex-start", gap: 16, margin: "-4px 0 6px" }}>
         <button className="small link" onClick={() => onAdd(title)}>＋ Add category</button>
         <button className="small link" onClick={() => onRenameGroup(title)}>Rename</button>
-        {items.length > 1 && <button className="small link" style={moving ? { color: "var(--good)" } : {}} onClick={() => setMoving(moving ? null : items.map((c) => c.id))}>{moving ? "✓ Done" : "⇅ Reorder"}</button>}
+        <button className="small link" style={moving ? { color: "var(--good)" } : {}} onClick={() => setMoving(moving ? null : items.map((c) => c.id))}>{moving ? "✓ Done" : "✎ Edit"}</button>
+        {moving && !income && <button className="small link" style={{ color: "var(--bad)" }} onClick={removeGroup}>Delete group</button>}
       </div>}
       {open && moving && shown.map((c, i) => (
         <div key={c.id} className="row" style={{ padding: "10px 0", borderTop: "1px solid var(--line)" }}>
@@ -175,6 +204,8 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, 
           <span className="row" style={{ gap: 6 }}>
             <button className="icon-btn" aria-label={`Move ${c.name} up`} disabled={i === 0} style={{ opacity: i === 0 ? 0.3 : 1 }} onClick={() => move(i, -1)}>▲</button>
             <button className="icon-btn" aria-label={`Move ${c.name} down`} disabled={i === shown.length - 1} style={{ opacity: i === shown.length - 1 ? 0.3 : 1 }} onClick={() => move(i, 1)}>▼</button>
+            <button className="icon-btn" aria-label={`Rename ${c.name}`} onClick={() => onEditCat?.(c)}><Icon name="pen" size={15} /></button>
+            <button className="icon-btn" aria-label={`Delete ${c.name}`} style={{ color: "var(--bad)" }} onClick={() => removeLine(c)}><Icon name="trash" size={15} /></button>
           </span>
         </div>
       ))}
@@ -188,7 +219,8 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, 
               <button className="cat-name" style={{ textAlign: "left" }} onClick={() => onView(c)}>
                 {c.name} <span className="chev" style={{ display: "inline-block", verticalAlign: "middle" }}><Icon name="chevR" size={14} /></span>
                 {c.sched ? <div className="small muted" style={{ fontWeight: 500 }}>{describe(c.sched)} · {occurrences(c.sched, ym).length}× this month</div>
-                  : c.parts?.length > 1 ? <div className="small muted" style={{ fontWeight: 500 }}>{c.parts.map((p) => fmtDate(p.date)).join(" · ")}</div> : null}
+                  : c.parts?.length > 1 ? <div className="small muted" style={{ fontWeight: 500 }}>{c.parts.map((p) => fmtDate(p.date)).join(" · ")}</div>
+                  : c.parts?.length === 1 ? <div className="small muted" style={{ fontWeight: 500 }}>{income ? "Expected" : "Due"} {fmtDate(c.parts[0].date)}</div> : null}
               </button>
               <button className="amount-btn num" onClick={() => onEdit(c)}>{money(c.planned)}</button>
             </div>
@@ -206,17 +238,21 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, 
 }
 
 function EditPlanned({ ym, cat, onClose, onDone }) {
-  const [v, setV] = useState(String(cat.planned || ""));
+  const [v, setV] = useState(cat.planned ? String(cat.planned) : "");
+  const many = cat.parts?.length > 1 || !!cat.sched;
+  const [date, setDate] = useState(cat.parts?.length === 1 ? cat.parts[0].date : "");
   const [err, setErr] = useState("");
   async function save() {
-    try { await api("/api/budget", { body: { ym, category_id: cat.id, planned: Number(v) || 0 } }); onDone(); }
+    try { await api("/api/budget", { body: { ym, category_id: cat.id, planned: Number(v) || 0, ...(many ? {} : { date: date || null }) } }); onDone(); }
     catch (e) { setErr(e.message); }
   }
   return (
     <Sheet title={cat.name} onClose={onClose}>
       <div className="stack">
         <div className="field"><label>Planned this month</label>
-          <input autoFocus inputMode="decimal" value={v} onChange={(e) => setV(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => e.key === "Enter" && save()} /></div>
+          <input autoFocus inputMode="decimal" placeholder="0.00" value={v} onChange={(e) => setV(e.target.value.replace(/[^\d.]/g, ""))} onKeyDown={(e) => e.key === "Enter" && save()} /></div>
+        {!many && <div className="field"><label>{cat.kind === "income" ? "Date expected" : "Date due"}</label>
+          <input type="date" value={date} min={`${ym}-01`} max={`${ym}-31`} onChange={(e) => setDate(e.target.value)} /></div>}
         <div className="small muted num">{cat.kind === "income" ? "Received" : "Spent"} so far: {money(cat.actual, true)}</div>
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save}>Save</button>
@@ -238,6 +274,8 @@ export function StartSheet({ ym, style, onClose, onDone }) {
   const [ordering, setOrdering] = useState(null); // main category being edited (move, rename, remove)
   const [renaming, setRenaming] = useState(null); // main category being renamed
   const [newGroup, setNewGroup] = useState(false);
+  const [showTl, setShowTl] = useState(false);
+  const [editCat, setEditCat] = useState(null); // line being renamed
   const [openLine, setOpenLine] = useState({}); // lines showing their dates
   const [focusId, setFocusId] = useState(null); // amount being typed
   const [saveState, setSaveState] = useState("");
@@ -292,8 +330,13 @@ export function StartSheet({ ym, style, onClose, onDone }) {
   function removePart(id, j) {
     const rest = parts[id].filter((_, n) => n !== j);
     const next = { ...parts };
-    if (rest.length) next[id] = rest; else { delete next[id]; setVals({ ...vals, [id]: "0" }); }
+    if (rest.length) next[id] = rest; else { delete next[id]; setVals({ ...vals, [id]: no0(parts[id][0]?.amount) }); }
     setParts(next);
+  }
+  const amtOf = (id) => (parts[id]?.length === 1 ? parts[id][0].amount : vals[id]);
+  function setAmt(id, v) {
+    if (parts[id]?.length === 1) setParts({ ...parts, [id]: [{ ...parts[id][0], amount: v }] });
+    setVals({ ...vals, [id]: v });
   }
   function addPart(id) {
     const list = parts[id];
@@ -374,6 +417,7 @@ export function StartSheet({ ym, style, onClose, onDone }) {
             </span>
             <span className="row small muted" style={{ gap: 10 }}>
               <span>{saveState === "saving" ? "Saving…" : saveState ? "✓ Saved" : ""}</span>
+              <button className="small link" onClick={() => setShowTl(true)}>Timeline</button>
               <button className="small link" onClick={startOver}>Start over</button>
             </span>
           </div>
@@ -397,6 +441,7 @@ export function StartSheet({ ym, style, onClose, onDone }) {
                     <span className="plan-name">{i.name}</span>
                     <span className="row" style={{ gap: 6 }}>
                       <MoveArrows name={i.name} first={n === 0} last={n === arr.length - 1} onMove={(d) => { const next = moveLine(items, i.id, d); if (next) setItems(next); }} />
+                      <button className="icon-btn" aria-label={`Rename ${i.name}`} style={{ width: 34, height: 34 }} onClick={() => setEditCat(i)}><Icon name="pen" size={15} /></button>
                       <button className="icon-btn" aria-label={`Remove ${i.name}`} style={{ width: 34, height: 34, color: "var(--bad)" }} onClick={() => removeLine(i)}><Icon name="trash" size={15} /></button>
                     </span>
                   </div>
@@ -405,18 +450,24 @@ export function StartSheet({ ym, style, onClose, onDone }) {
                     <div className="plan-row">
                       <button className="plan-name" onClick={() => toggle(i.id)}>
                         {i.name}
-                        <span className="plan-sub">{reps[i.id] ? `${reps[i.id].freq === "weekly" ? "Weekly" : "Every 2 weeks"} on ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][reps[i.id].weekday]}` : parts[i.id]?.length > 1 ? parts[i.id].map((p) => (p.date ? fmtDate(p.date) : "?")).join(" · ") : parts[i.id]?.length === 1 && parts[i.id][0].date ? `Due ${fmtDate(parts[i.id][0].date)}` : i.basis === "no history" || i.basis === "new category" ? "" : i.basis}</span>
+                        <span className="plan-sub">{reps[i.id] ? `${reps[i.id].freq === "weekly" ? "Weekly" : "Every 2 weeks"} on ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][reps[i.id].weekday]}` : parts[i.id]?.length > 1 ? parts[i.id].map((p) => (p.date ? fmtDate(p.date) : "?")).join(" · ") : parts[i.id]?.length === 1 && parts[i.id][0].date ? `${inc ? "Expected" : "Due"} ${fmtDate(parts[i.id][0].date)}` : <span style={{ color: "var(--primary)" }}>＋ Add a date</span>}</span>
                       </button>
-                      {parts[i.id] ? (
+                      {parts[i.id]?.length > 1 ? (
                         <button className={"plan-amt num" + (inc ? " inc" : "")} onClick={() => toggle(i.id)}>{money(total(i.id), true)}</button>
                       ) : (
                         <input className={"plan-amt num" + (inc ? " inc" : "")} inputMode="decimal" placeholder="$0.00"
-                          value={focusId === i.id ? no0(vals[i.id]) : Number(vals[i.id]) ? money(Number(vals[i.id]), true) : ""}
-                          onFocus={(e) => { setFocusId(i.id); setTimeout(() => e.target.select(), 0); }} onBlur={() => setFocusId(null)} onChange={(e) => setVals({ ...vals, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} />
+                          value={focusId === i.id ? no0(amtOf(i.id)) : Number(amtOf(i.id)) ? money(Number(amtOf(i.id)), true) : ""}
+                          onFocus={(e) => { setFocusId(i.id); setTimeout(() => e.target.select(), 0); }} onBlur={() => setFocusId(null)} onChange={(e) => setAmt(i.id, e.target.value.replace(/[^\d.]/g, ""))} />
                       )}
                     </div>
                     {openLine[i.id] && (
                       <div className="plan-more stack">
+                        {!parts[i.id] && (
+                          <div className="row" style={{ gap: 8 }}>
+                            <input type="date" style={{ flex: 1 }} value="" min={`${ym}-01`} max={`${ym}-31`} onChange={(e) => e.target.value && setParts({ ...parts, [i.id]: [{ date: e.target.value, amount: vals[i.id] || "" }] })} />
+                            <span className="small muted">{inc ? "Date expected" : "Date due"}</span>
+                          </div>
+                        )}
                         {(parts[i.id] || []).map((p, j) => (
                           <div key={j} className="row" style={{ gap: 8 }}>
                             <input type="date" style={{ flex: 1 }} value={p.date} onChange={(e) => setPart(i.id, j, "date", e.target.value)} />
@@ -487,6 +538,13 @@ export function StartSheet({ ym, style, onClose, onDone }) {
         const known = new Set(items.map((x) => x.id)), added = r.items.filter((x) => !known.has(x.id)).map((x) => ({ ...x, suggested: 0, basis: "new category", parts: null }));
         setItems([...items, ...added]); setVals({ ...vals, ...Object.fromEntries(added.map((x) => [x.id, ""])) });
       }} />}
+      {editCat && <CategoryEditor cat={editCat} categories={items} onClose={() => setEditCat(null)} onSaved={(c) => {
+        setEditCat(null);
+        if (!c) forget([editCat.id]);
+        else if (c.grp !== editCat.grp) { const rest = items.filter((x) => x.id !== c.id); const at = rest.map((x) => x.grp).lastIndexOf(c.grp); rest.splice(at < 0 ? rest.length : at + 1, 0, { ...editCat, ...c }); setItems(rest); }
+        else setItems(items.map((x) => (x.id === c.id ? { ...x, ...c } : x)));
+      }} />}
+      {showTl && <Timeline title={`${name} timeline`} onClose={() => setShowTl(false)} rows={(items || []).flatMap((i) => parts[i.id]?.length ? parts[i.id].map((p) => ({ date: p.date, name: i.name, amount: Number(p.amount) || 0, income: i.kind === "income" })) : [{ date: null, name: i.name, amount: Number(vals[i.id]) || 0, income: i.kind === "income" }])} />}
       {renaming && <GroupEditor group={renaming} onClose={() => setRenaming(null)} onSaved={() => {
         setRenaming(null);
         api("/api/categories").then((r) => { const byId = Object.fromEntries(r.items.map((x) => [x.id, x.grp])); setItems(items.map((x) => ({ ...x, grp: byId[x.id] || x.grp }))); setOrdering(null); }).catch(() => {});
@@ -575,5 +633,35 @@ function ClosedView({ ym, data, refresh, toast }) {
       <div className="card"><h3>Planned vs actual</h3><SummaryTable categories={cats} /></div>
       <button className="btn ghost" onClick={reopen} disabled={busy}><Icon name="unlock" size={18} /> Reopen {name}</button>
     </div>
+  );
+}
+
+// Every dated line in order, with what's left after each one
+export function Timeline({ title, rows, onClose }) {
+  const dated = rows.filter((r) => r.date).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (b.income ? 1 : 0) - (a.income ? 1 : 0)));
+  const undated = rows.filter((r) => !r.date && r.amount);
+  let bal = 0;
+  return (
+    <Sheet title={title} onClose={onClose} full>
+      <div className="stack">
+        <div className="small muted">Money in and out by date. "Left" is what you'd have after each one.</div>
+        <div className="card" style={{ padding: 0 }}>
+          <div className="tl-row tl-head"><span>Date</span><span>Item</span><span>Amount</span><span>Left</span></div>
+          {dated.map((r, n) => { bal += r.income ? r.amount : -r.amount; return (
+            <div key={n} className="tl-row">
+              <span className="num">{fmtDate(r.date)}</span>
+              <span>{r.name}</span>
+              <span className="num" style={{ color: r.income ? "var(--good)" : undefined }}>{r.income ? "+" : "−"}{money(r.amount, true)}</span>
+              <span className={"num" + (bal < 0 ? " bad" : "")}>{money(Math.round(bal * 100) / 100, true)}</span>
+            </div>
+          ); })}
+          {!dated.length && <div className="empty small">No dates yet. Give each line a date and it shows up here.</div>}
+        </div>
+        {undated.length > 0 && <div className="card stack" style={{ gap: 6 }}>
+          <b>No date yet</b>
+          {undated.map((r, n) => <div key={n} className="row small"><span>{r.name}</span><span className="num">{money(r.amount, true)}</span></div>)}
+        </div>}
+      </div>
+    </Sheet>
   );
 }
