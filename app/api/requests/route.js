@@ -1,5 +1,6 @@
 import { q, one } from "@/lib/db";
 import { requireUser, handle, HttpError } from "@/lib/auth";
+import { alertOwner } from "@/lib/notify";
 export const dynamic = "force-dynamic";
 
 // Every request is kept in the app, so nothing gets lost even if the email doesn't go out
@@ -15,6 +16,8 @@ export const POST = handle(async (req) => {
   if (!message) throw new HttpError(400, "Type your request first");
   const row = await one(`INSERT INTO support_requests (household_id, user_id, kind, section, message) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
     [user.household_id, user.id, String(b.kind || "").slice(0, 40), String(b.section || "").slice(0, 80), message]);
+  // ping the owner's phone right away
+  await alertOwner(`Penny & Plan: ${b.kind || "Request"}${b.section ? ` (${b.section})` : ""}`, `${message}\n\nFrom: ${user.name} (${user.email})`);
   return { id: row.id };
 });
 

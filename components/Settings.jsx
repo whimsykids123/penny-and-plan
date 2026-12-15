@@ -44,9 +44,9 @@ export default function Settings({ user, members, refreshMe, setTheme, toast, op
 
   return (
     <div className="page">
-      <button className="option" onClick={() => setRequest(true)}>
+      <button className="option support" onClick={() => setRequest(true)}>
         <span className="oi"><Icon name="chat" /></span>
-        <span><b>Send a request</b><span className="small muted">Ask for a feature, report a problem, or ask a question.</span></span>
+        <span><b>Help & requests</b><span className="small muted">Ask for a feature, report a problem, or ask a question.</span></span>
       </button>
       <button className="option" onClick={() => window.dispatchEvent(new Event("pp:dupes"))}>
         <span className="oi"><Icon name="inbox" /></span>

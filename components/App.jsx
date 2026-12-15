@@ -15,6 +15,7 @@ import AddSheet from "./AddSheet";
 import QuickCat from "./QuickCat";
 import DupesSheet from "./Dupes";
 import ImportSheet from "./Import";
+import RequestSheet from "./Request";
 
 function applyTheme(key) {
   const t = THEMES[key] || THEMES.coral;
@@ -43,6 +44,7 @@ export default function App() {
   const [txFull, setTxFull] = useState(null);
   const [dupes, setDupes] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [help, setHelp] = useState(false);
   useEffect(() => { const h = () => setImporting(true); window.addEventListener("pp:import", h); return () => window.removeEventListener("pp:import", h); }, []);
   useEffect(() => { const h = () => setDupes(true); window.addEventListener("pp:dupes", h); return () => window.removeEventListener("pp:dupes", h); }, []);
   const [toastText, setToastText] = useState("");
@@ -115,6 +117,7 @@ export default function App() {
                 {status === "open" ? "Open" : status === "closed" ? <><Icon name="lock" size={11} /> Closed</> : "Not started"}
               </span>
             )}
+            <button className="help-btn" onClick={() => setHelp(true)} aria-label="Help and requests"><Icon name="chat" size={15} /> Help</button>
             <button className="icon-btn primary" onClick={() => setAdd("menu")} aria-label="Add"><Icon name="plus" size={18} /></button>
           </div>
         </div>
@@ -153,6 +156,7 @@ export default function App() {
         onClose={() => setAdd(null)} onDone={() => { setAdd(null); refresh(); }} toast={toast} />}
       {tx && <QuickCat tx={tx} categories={cats} onClose={() => setTx(null)} onDone={() => { setTx(null); refresh(); }} onMore={() => { setTxFull(tx); setTx(null); }} toast={toast} />}
       {txFull && <TxSheet tx={txFull} categories={cats} onClose={() => setTxFull(null)} onDone={() => { setTxFull(null); refresh(); }} toast={toast} />}
+      {help && <RequestSheet user={user} onClose={() => setHelp(false)} />}
       {importing && <ImportSheet ym={ym} categories={cats} onClose={() => setImporting(false)} onDone={() => { setImporting(false); refresh(); }} toast={toast} />}
       {dupes && <DupesSheet categories={cats} onClose={() => setDupes(false)} onDone={() => { setDupes(false); refresh(); }} toast={toast} />}
       <Toast text={toastText} />

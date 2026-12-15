@@ -73,7 +73,7 @@ export default function RequestSheet({ user, onClose }) {
             </div>
             {err && <div className="error">{err}</div>}
             <button className="btn" disabled={!ready || busy} onClick={send}>{busy ? <span className="spin" /> : <><Icon name="send" size={18} /> Send request</>}</button>
-            <a className="small link" style={{ alignSelf: "center", ...(ready ? {} : { opacity: 0.5, pointerEvents: "none" }) }} href={ready ? sms : undefined}>Or send it as a text message instead</a>
+            <div className="small muted" style={{ textAlign: "center" }}>Goes straight to {OWNER.name}'s phone and email — no need to leave the app.</div>
           </>
         )}
         {past.length > 0 && (
