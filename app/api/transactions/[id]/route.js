@@ -21,6 +21,8 @@ export const PATCH = handle(async (req, { params }) => {
     return { ok: true };
   }
   if (!t.needs_review && (await monthStatus(hh, t.ym)) === "closed") throw new HttpError(400, "This month is closed. Reopen it to make changes.");
+  // paid in cash? (not for lines that came from the bank)
+  if (typeof b.cash === "boolean" && t.source !== "bank") await q(`UPDATE transactions SET source=$1 WHERE id=$2`, [b.cash ? "cash" : (t.source === "cash" ? "manual" : t.source), t.id]);
   // Picking (or confirming) a category by hand teaches the app for next time
   const chose = b.category_id !== undefined;
   await q(`UPDATE transactions SET category_id=$1, description=COALESCE($2,description), amount=COALESCE($3,amount), note=$5, cat_auto=$6 WHERE id=$4`,

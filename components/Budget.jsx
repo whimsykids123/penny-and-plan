@@ -126,10 +126,10 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
         </div>
       )}
 
-      <Group onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} />
+      <Group onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} title="Income" items={inc} income open={openGroups.Income !== false} toggle={() => setOpenGroups({ ...openGroups, Income: openGroups.Income === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
       {groups.map((g) => (
         <Group onAdd={(g) => setCatEdit({ group: g })} onRenameGroup={setGroupEdit} ym={ym} key={g} title={g} items={exp.filter((c) => c.grp === g)} open={openGroups[g] !== false}
-          toggle={() => setOpenGroups({ ...openGroups, [g]: openGroups[g] === false })} onEdit={setEditing} onView={setCatView} />
+          toggle={() => setOpenGroups({ ...openGroups, [g]: openGroups[g] === false })} onEdit={setEditing} onView={setCatView} showCash={user.prefs?.showCash !== false} />
       ))}
 
       <button className="btn secondary" onClick={() => setMainAdd(true)}><Icon name="plus" size={18} /> Add main category</button>
@@ -145,7 +145,7 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
   );
 }
 
-function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup }) {
+function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup , showCash = true }) {
   const planned = items.reduce((s, c) => s + c.planned, 0);
   const actual = items.reduce((s, c) => s + c.actual, 0);
   return (
@@ -167,13 +167,14 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, 
             <div className="cat-top">
               <button className="cat-name" style={{ textAlign: "left" }} onClick={() => onView(c)}>
                 {c.name} <span className="chev" style={{ display: "inline-block", verticalAlign: "middle" }}><Icon name="chevR" size={14} /></span>
-                {c.sched && <div className="small muted" style={{ fontWeight: 500 }}>{describe(c.sched)} · {occurrences(c.sched, ym).length}× this month</div>}
+                {c.sched ? <div className="small muted" style={{ fontWeight: 500 }}>{describe(c.sched)} · {occurrences(c.sched, ym).length}× this month</div>
+                  : c.parts?.length > 1 ? <div className="small muted" style={{ fontWeight: 500 }}>{c.parts.map((p) => fmtDate(p.date)).join(" · ")}</div> : null}
               </button>
               <button className="amount-btn num" onClick={() => onEdit(c)}>{money(c.planned)}</button>
             </div>
             <div className={"bar" + (over ? " over" : "")}><div style={{ width: pct + "%", background: income ? "var(--good)" : undefined }} /></div>
             <div className="cat-sub num">
-              <span>{income ? "Received" : "Spent"} {money(c.actual)}</span>
+              <span>{income ? "Received" : "Spent"} {money(c.actual)}{showCash && c.cash > 0 ? ` (${money(c.cash)} cash)` : ""}</span>
               <span className={over ? "bad" : ""}>{income ? (left > 0 ? `${money(left)} to come` : "Received ✓") : over ? `${money(-left)} over` : `${money(left)} left`}</span>
             </div>
           </div>
@@ -207,20 +208,39 @@ function EditPlanned({ ym, cat, onClose, onDone }) {
 export function StartSheet({ ym, style, onClose, onDone }) {
   const [items, setItems] = useState(null);
   const [vals, setVals] = useState({});
+  const [parts, setParts] = useState({}); // category id → [{ date, amount }]
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
   const { name } = monthLabel(ym);
   useEffect(() => {
     api(`/api/month/suggest?ym=${ym}`).then((r) => {
       setItems(r.items);
       setVals(Object.fromEntries(r.items.map((i) => [i.id, String(i.suggested || "")])));
+      setParts(Object.fromEntries(r.items.filter((i) => i.parts?.length).map((i) => [i.id, i.parts.map((p) => ({ date: p.date, amount: String(p.amount) }))])));
     }).catch((e) => setErr(e.message));
   }, [ym]);
-  const sum = (kind) => (items || []).filter((i) => i.kind === kind).reduce((s, i) => s + (Number(vals[i.id]) || 0), 0);
-  const left = sum("income") - sum("expense");
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const total = (id) => (parts[id] ? r2(parts[id].reduce((s, p) => s + (Number(p.amount) || 0), 0)) : Number(vals[id]) || 0);
+  const sum = (kind) => (items || []).filter((i) => i.kind === kind).reduce((s, i) => s + total(i.id), 0);
+  const left = r2(sum("income") - sum("expense"));
+  const setPart = (id, j, k, v) => setParts({ ...parts, [id]: parts[id].map((p, n) => (n === j ? { ...p, [k]: v } : p)) });
+  function removePart(id, j) {
+    const rest = parts[id].filter((_, n) => n !== j);
+    const next = { ...parts };
+    if (rest.length) next[id] = rest; else { delete next[id]; setVals({ ...vals, [id]: "0" }); }
+    setParts(next);
+  }
+  function addPart(id) {
+    const list = parts[id];
+    if (list) return setParts({ ...parts, [id]: [...list, { date: "", amount: "" }] });
+    setParts({ ...parts, [id]: [{ date: `${ym}-01`, amount: vals[id] || "" }] }); // start a breakdown with the current amount
+  }
   async function go() {
     setBusy(true); setErr("");
-    try { await api("/api/month/start", { body: { ym, amounts: vals } }); onDone(); }
+    const amounts = Object.fromEntries(items.map((i) => [i.id, total(i.id)]));
+    if (Object.values(parts).some((list) => list.some((p) => Number(p.amount) && !p.date))) { setErr("Pick a date for every amount"); setBusy(false); return; }
+    try { await api("/api/month/start", { body: { ym, amounts, parts } }); onDone(); }
     catch (e) { setErr(e.message); setBusy(false); }
   }
   const groups = items ? [...new Set(items.map((i) => i.grp))] : [];
@@ -228,19 +248,32 @@ export function StartSheet({ ym, style, onClose, onDone }) {
     <Sheet title={`Start ${name}`} onClose={onClose}>
       {!items ? <div className="empty"><span className="spin" /></div> : (
         <div className="stack">
-          <div className="banner"><Icon name="sparkle" /><span className="grow">Suggested from your past spending. Adjust anything.</span></div>
+          <div className="banner"><Icon name="sparkle" /><span className="grow">Suggested from your past spending, broken out by date. Change any date or amount.</span></div>
           {groups.map((g) => (
             <div key={g} className="card">
               <h3>{g}</h3>
               {items.filter((i) => i.grp === g).map((i) => (
-                <div key={i.id} className="row" style={{ padding: "6px 0" }}>
-                  <span style={{ flex: 1 }}><b style={{ fontWeight: 600 }}>{i.name}</b><div className="small muted">{i.basis}</div></span>
-                  <input style={{ width: 110, textAlign: "right" }} inputMode="decimal" value={vals[i.id] ?? ""}
-                    onChange={(e) => setVals({ ...vals, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} placeholder="0" />
+                <div key={i.id} style={{ padding: "6px 0", borderTop: "1px solid var(--line)" }}>
+                  <div className="row">
+                    <span style={{ flex: 1 }}><b style={{ fontWeight: 600 }}>{i.name}</b><div className="small muted">{i.basis}</div></span>
+                    {parts[i.id] ? <b className="num" style={{ width: 110, textAlign: "right" }}>{money(total(i.id), true)}</b> : (
+                      <input style={{ width: 110, textAlign: "right" }} inputMode="decimal" value={vals[i.id] ?? ""}
+                        onChange={(e) => setVals({ ...vals, [i.id]: e.target.value.replace(/[^\d.]/g, "") })} placeholder="0" />
+                    )}
+                  </div>
+                  {parts[i.id] && parts[i.id].map((p, j) => (
+                    <div key={j} className="row" style={{ gap: 8, marginTop: 6, paddingLeft: 8 }}>
+                      <input type="date" style={{ flex: 1 }} value={p.date} onChange={(e) => setPart(i.id, j, "date", e.target.value)} />
+                      <input style={{ width: 100, textAlign: "right" }} inputMode="decimal" value={p.amount} placeholder="0" onChange={(e) => setPart(i.id, j, "amount", e.target.value.replace(/[^\d.]/g, ""))} />
+                      <button className="icon-btn" aria-label="Remove date" onClick={() => removePart(i.id, j)}><Icon name="x" size={14} /></button>
+                    </div>
+                  ))}
+                  <button className="small link" style={{ marginTop: 6 }} onClick={() => addPart(i.id)}>{parts[i.id] ? "+ Add another date" : "+ Break out by date"}</button>
                 </div>
               ))}
             </div>
           ))}
+          <button className="btn ghost" onClick={() => setAdding(true)}><Icon name="plus" size={18} /> New category</button>
           {style === "zero" && (
             <div className={"banner" + (left === 0 ? " good" : left < 0 ? " warn" : "")}>
               <span className="grow num">{left === 0 ? "Every dollar has a job" : left > 0 ? `${money(left)} left to budget` : `${money(-left)} over your income`}</span>
@@ -250,6 +283,10 @@ export function StartSheet({ ym, style, onClose, onDone }) {
           <button className="btn" onClick={go} disabled={busy}>{busy ? <span className="spin" /> : `Start ${name}`}</button>
         </div>
       )}
+      {adding && <CategoryEditor categories={items || []} onClose={() => setAdding(false)} onSaved={(c) => {
+        setAdding(false);
+        if (c) { setItems([...items, { ...c, suggested: 0, basis: "new category", parts: null }]); setVals({ ...vals, [c.id]: "" }); }
+      }} />}
     </Sheet>
   );
 }

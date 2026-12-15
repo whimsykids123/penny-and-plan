@@ -17,6 +17,7 @@ export const GET = handle(async (req) => {
   let extra = "";
   if (sp.get("category")) { params.push(Number(sp.get("category"))); extra = ` AND t.category_id=$3`; }
   if (sp.get("uncategorized")) extra = ` AND t.category_id IS NULL`;
+  if (sp.get("cash")) extra = ` AND t.source='cash'`;
   return { items: await q(`SELECT t.*, a.name AS account_name FROM transactions t LEFT JOIN accounts a ON a.id=t.account_id
     WHERE t.household_id=$1 AND t.ym=$2 AND NOT t.needs_review${extra} ORDER BY t.date DESC, t.id DESC`, params) };
 });

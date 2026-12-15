@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, monthLabel } from "./ui";
 import { CatOptions as CatOpts, CatSelect } from "./Categories";
 
-export default function Activity({ ym, filter, setFilter, categories, latestOpen, refresh, openTx, version, toast }) {
+export default function Activity({ ym, filter, setFilter, categories, latestOpen, refresh, openTx, version, toast, showCash = true }) {
   const [items, setItems] = useState(null);
   const [q, setQ] = useState("");
   const [dupeCount, setDupeCount] = useState(0);
@@ -11,7 +11,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
 
   useEffect(() => {
     setItems(null);
-    const url = filter === "review" ? "/api/transactions?view=review" : `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&uncategorized=1" : ""}`;
+    const url = filter === "review" ? "/api/transactions?view=review" : `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&uncategorized=1" : filter === "cash" ? "&cash=1" : ""}`;
     api(url).then((r) => setItems(r.items)).catch(() => setItems([]));
   }, [ym, filter, version]);
 
@@ -32,6 +32,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
       <div className="seg">
         <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>All</button>
         <button className={filter === "uncategorized" ? "on" : ""} onClick={() => setFilter("uncategorized")}>Uncategorized</button>
+        {showCash && <button className={filter === "cash" ? "on" : ""} onClick={() => setFilter("cash")}>Cash</button>}
         <button className={filter === "review" ? "on" : ""} onClick={() => setFilter("review")}>Review</button>
       </div>
       {dupeCount > 0 && (
@@ -44,11 +45,11 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
         <div className="banner"><Icon name="inbox" /><span className="grow">These came in after their month was closed. Choose which month each belongs to.</span></div>
       )}
       {filter === "all" && items && shown.length > 0 ? (
-        <Grouped items={shown} categories={categories} openTx={openTx} />
+        <Grouped items={shown} categories={categories} openTx={openTx} showCash={showCash} />
       ) : (
       <div className="card">
         {!items && <div className="empty"><span className="spin" /></div>}
-        {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All categorized. Nice!" : "No transactions this month yet."}</div>}
+        {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All categorized. Nice!" : filter === "cash" ? "No cash transactions this month." : "No transactions this month yet."}</div>}
         {shown.map((t) => (
           filter === "review" ? (
             <ReviewRow key={t.id} t={t} latestOpen={latestOpen} categories={categories} refresh={refresh} toast={toast} />
@@ -63,7 +64,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
               <span className="tx-icon">{(catName(t.category_id) || "?").slice(0, 1)}</span>
               <span className="tx-main">
                 <div className="tx-desc">{t.description}</div>
-                <div className="tx-meta">{fmtDate(t.date)} · {catName(t.category_id) || <span className="tag">Uncategorized</span>}{t.source === "cash" ? " · Cash" : t.account_name ? ` · ${t.account_name}` : ""}</div>
+                <div className="tx-meta">{fmtDate(t.date)} · {catName(t.category_id) || <span className="tag">Uncategorized</span>}{t.source !== "cash" && t.account_name ? ` · ${t.account_name}` : ""}{t.source === "cash" && showCash && <CashTag />}</div>
               </span>
               <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
             </button>
@@ -76,7 +77,9 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
 }
 
 // "All" view: transactions broken out by budget group and budget line
-function Grouped({ items, categories, openTx }) {
+const CashTag = () => <span className="tag" style={{ background: "color-mix(in srgb, var(--good) 14%, transparent)", color: "var(--good)", marginLeft: 6 }}>Paid in cash</span>;
+
+function Grouped({ items, categories, openTx, showCash }) {
   const [closed, setClosed] = useState({});
   const byCat = {};
   for (const t of items) (byCat[t.category_id ?? "none"] = byCat[t.category_id ?? "none"] || []).push(t);
@@ -103,7 +106,7 @@ function Grouped({ items, categories, openTx }) {
               </button>
               {isOpen && txs.map((t) => (
                 <button key={t.id} className="tx" style={{ paddingLeft: 20 }} onClick={() => openTx(t)}>
-                  <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.source === "cash" ? " · Cash" : t.account_name ? ` · ${t.account_name}` : ""}{t.note ? ` · ${t.note}` : ""}</div></span>
+                  <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.source !== "cash" && t.account_name ? ` · ${t.account_name}` : ""}{t.note ? ` · ${t.note}` : ""}{t.source === "cash" && showCash && <CashTag />}</div></span>
                   <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
                 </button>
               ))}
@@ -156,6 +159,7 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
   const [amount, setAmount] = useState(String(Math.abs(tx.amount)));
   const [dir, setDir] = useState(Number(tx.amount) > 0 ? "in" : "out");
   const [note, setNote] = useState(tx.note || "");
+  const [cash, setCash] = useState(tx.source === "cash");
   const [err, setErr] = useState("");
   const [guess, setGuess] = useState(null);
   // nothing picked yet? guess first, from past entries
@@ -166,7 +170,7 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
   }, []);
   async function save() {
     try {
-      const r = await api(`/api/transactions/${tx.id}`, { method: "PATCH", body: { category_id: cat ? Number(cat) : null, description: desc, amount: (dir === "in" ? 1 : -1) * (Number(amount) || 0), note } });
+      const r = await api(`/api/transactions/${tx.id}`, { method: "PATCH", body: { category_id: cat ? Number(cat) : null, description: desc, amount: (dir === "in" ? 1 : -1) * (Number(amount) || 0), note, cash } });
       if (r.also && toast) toast(`Got it — filed ${r.also} more from the same place too`);
       onDone();
     } catch (e) { setErr(e.message); }
@@ -178,7 +182,7 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
   return (
     <Sheet title="Transaction" onClose={onClose}>
       <div className="stack">
-        <div className="small muted">{fmtDate(tx.date)} · {tx.source === "bank" ? `From ${tx.account_name || "bank"}` : tx.source === "photo" ? "From statement photo" : tx.source === "cash" ? "Cash" : "Added by hand"}</div>
+        <div className="small muted">{fmtDate(tx.date)} · {tx.source === "bank" ? `From ${tx.account_name || "bank"}` : tx.source === "photo" ? "From statement photo" : tx.source === "cash" ? "Paid in cash" : "Added by hand"}</div>
         <div className="field"><label>Description</label><input value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
         <div className="grid2">
           <div className="field"><label>Amount</label><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} /></div>
@@ -188,6 +192,7 @@ export function TxSheet({ tx, categories, onClose, onDone, toast }) {
           {guess && String(cat) === String(guess.category_id) && <div className="small guess-hint"><Icon name="sparkle" size={14} /> {guess.why === "learned" ? "You picked this last time" : guess.why === "history" ? "Guessed from your past entries" : "Our best guess"} — save to confirm.</div>}
           {tx.cat_auto && !guess && String(cat) === String(tx.category_id) && <div className="small guess-hint"><Icon name="sparkle" size={14} /> We guessed this one. Change it if it's wrong and we'll remember.</div>}
         </div>
+        {tx.source !== "bank" && <label className="row" style={{ justifyContent: "flex-start", gap: 10 }}><input type="checkbox" checked={cash} onChange={(e) => setCash(e.target.checked)} style={{ width: 20, height: 20 }} /> Paid / received in cash</label>}
         <div className="field"><label>Note</label><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to remember about this" /></div>
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save}>Save</button>

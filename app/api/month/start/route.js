@@ -3,6 +3,6 @@ import { startMonth } from "@/lib/budget";
 export const dynamic = "force-dynamic";
 export const POST = handle(async (req) => {
   const user = await requireUser();
-  const { ym, amounts } = await req.json();
-  return startMonth(user.household_id, ym, amounts);
+  const { ym, amounts, parts } = await req.json();
+  return startMonth(user.household_id, ym, amounts, parts);
 });

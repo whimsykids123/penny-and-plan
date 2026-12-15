@@ -36,7 +36,7 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
         </div>
 
         {/* schedule */}
-        {editing || (!sched && income && !dismissed) ? (
+        {editing || (!sched && income && !dismissed && !cat.parts?.length) ? (
           <ScheduleForm cat={cat} initial={sched} onSave={saveSched} onCancel={sched || !income ? () => setEditing(false) : null} income={income} />
         ) : sched ? (
           <div className="card">
@@ -65,6 +65,20 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
           </button>
         )}
 
+        {!sched && cat.parts?.length > 0 && items && (
+          <div className="card">
+            <h3 style={{ margin: "0 0 8px" }}><Icon name="bell" size={13} /> Planned dates</h3>
+            {matchExpected(cat.parts.map((p) => p.date), items, cat.kind).map((e, n) => (
+              <div key={e.date + n} className="row" style={{ padding: "8px 0", borderTop: "1px solid var(--line)" }}>
+                <span><b style={{ fontWeight: 600 }}>{new Date(e.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</b>
+                  <div className="small muted">{e.status === "done" ? `${income ? "Received" : "Paid"} ${fmtDate(e.tx.date)}` : e.status === "missed" ? "Not seen yet" : "Expected"}</div></span>
+                <span className="row" style={{ gap: 8 }}><b className="num">{money(e.tx ? Math.abs(e.tx.amount) : cat.parts[n].amount, true)}</b>
+                  <span className={"pill " + (e.status === "done" ? "open" : e.status === "missed" ? "warn" : "")}>{e.status === "done" ? "✓" : e.status === "missed" ? "!" : "•"}</span></span>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* every transaction, by date */}
         <div className="card">
           <h3>Transactions</h3>
@@ -73,7 +87,7 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
           {items && items.map((t) => (
             <button key={t.id} className="tx" onClick={() => { onClose(); openTx(t); }}>
               <span className="tx-icon" style={{ fontSize: 12, lineHeight: 1.1, textAlign: "center" }}>{new Date(String(t.date).slice(0, 10) + "T12:00:00").toLocaleDateString("en-US", { month: "short" })}<br />{Number(String(t.date).slice(8, 10))}</span>
-              <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{t.source === "cash" ? "Cash" : t.account_name || (t.source === "photo" ? "Statement" : "Added by hand")}</div></span>
+              <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{t.source === "cash" ? "Paid in cash" : t.account_name || (t.source === "photo" ? "Statement" : "Added by hand")}</div></span>
               <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
             </button>
           ))}

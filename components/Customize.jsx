@@ -47,6 +47,8 @@ export default function Customize({ user, refreshMe, toast }) {
 
       <div className="small muted" style={{ fontWeight: 700, marginTop: 6 }}>Plan sections</div>
       <div>{PLAN_PARTS.map(([k, l]) => <Row key={k} label={l} on={!isHidden(prefs, "hidePlan", k)} onClick={() => toggle("hidePlan", k)} />)}</div>
+      <div className="small muted" style={{ fontWeight: 700, marginTop: 10 }}>Cash</div>
+      <div><Row label="Show “Paid in cash” labels and the Cash filter" on={prefs.showCash !== false} onClick={() => savePrefs({ showCash: prefs.showCash === false })} /></div>
 
       <div className="small muted" style={{ fontWeight: 700, marginTop: 6 }}>Tab names</div>
       {TABS.map(([k, l]) => (
