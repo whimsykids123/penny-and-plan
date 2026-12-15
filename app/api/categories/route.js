@@ -17,7 +17,12 @@ export const POST = handle(async (req) => {
 });
 export const PATCH = handle(async (req) => {
   const user = await requireUser();
-  const { id, name, grp, archived, sched, ym, kind, renameGroup } = await req.json();
+  const { id, name, grp, archived, sched, ym, kind, renameGroup, order } = await req.json();
+  // new order of the lines inside a main category
+  if (Array.isArray(order)) {
+    for (let i = 0; i < order.length; i++) await q(`UPDATE categories SET sort=$1 WHERE id=$2 AND household_id=$3`, [i, Number(order[i]), user.household_id]);
+    return { ok: true };
+  }
   if (renameGroup) {
     if (!renameGroup.to?.trim()) throw new HttpError(400, "Group name is required");
     await q(`UPDATE categories SET grp=$1 WHERE household_id=$2 AND grp=$3`, [renameGroup.to.trim(), user.household_id, renameGroup.from]);

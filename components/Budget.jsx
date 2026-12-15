@@ -148,6 +148,15 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
 function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, onRenameGroup , showCash = true }) {
   const planned = items.reduce((s, c) => s + c.planned, 0);
   const actual = items.reduce((s, c) => s + c.actual, 0);
+  const [moving, setMoving] = useState(null); // ids in their new order while reordering
+  const shown = moving ? moving.map((id) => items.find((c) => c.id === id)).filter(Boolean) : items;
+  function move(i, d) {
+    const ids = shown.map((c) => c.id), j = i + d;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    setMoving(ids);
+    api("/api/categories", { method: "PATCH", body: { order: ids } }).then(() => window.dispatchEvent(new Event("pp:cats"))).catch(() => {});
+  }
   return (
     <div className="card">
       <button className="group-head" style={{ width: "100%" }} onClick={toggle}>
@@ -157,8 +166,18 @@ function Group({ ym, title, items, open, toggle, onEdit, onView, income, onAdd, 
       {open && <div className="row" style={{ justifyContent: "flex-start", gap: 16, margin: "-4px 0 6px" }}>
         <button className="small link" onClick={() => onAdd(title)}>＋ Add category</button>
         <button className="small link" onClick={() => onRenameGroup(title)}>Rename</button>
+        {items.length > 1 && <button className="small link" style={moving ? { color: "var(--good)" } : {}} onClick={() => setMoving(moving ? null : items.map((c) => c.id))}>{moving ? "✓ Done" : "⇅ Reorder"}</button>}
       </div>}
-      {open && items.map((c) => {
+      {open && moving && shown.map((c, i) => (
+        <div key={c.id} className="row" style={{ padding: "10px 0", borderTop: "1px solid var(--line)" }}>
+          <b style={{ fontWeight: 600 }}>{c.name}</b>
+          <span className="row" style={{ gap: 6 }}>
+            <button className="icon-btn" aria-label={`Move ${c.name} up`} disabled={i === 0} style={{ opacity: i === 0 ? 0.3 : 1 }} onClick={() => move(i, -1)}>▲</button>
+            <button className="icon-btn" aria-label={`Move ${c.name} down`} disabled={i === shown.length - 1} style={{ opacity: i === shown.length - 1 ? 0.3 : 1 }} onClick={() => move(i, 1)}>▼</button>
+          </span>
+        </div>
+      ))}
+      {open && !moving && items.map((c) => {
         const pct = c.planned > 0 ? Math.min(100, (c.actual / c.planned) * 100) : c.actual > 0 ? 100 : 0;
         const over = !income && c.actual > c.planned;
         const left = c.planned - c.actual;
