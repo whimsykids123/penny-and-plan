@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { api, Icon, monthLabel, shiftYm, todayYm, budgetYm, monthRange, Toast } from "./ui";
+import { api, Icon, monthLabel, shiftYm, todayYm, budgetYm, monthRange, Toast, navPush } from "./ui";
 import { TABS, tabLabel, isHidden } from "@/lib/prefs";
 import { THEMES } from "@/lib/themes";
 import Auth from "./Auth";
@@ -101,7 +101,9 @@ export default function App() {
   const user = me.user;
   const { name, year } = monthLabel(ym);
   const status = data?.ym === ym ? (data.month ? data.month.status : null) : undefined;
-  const goTo = (t, sub) => { setTab(t); if (t === "activity" && sub) setActFilter(sub); if (t === "plan" && sub) setPlanTab(sub); window.scrollTo(0, 0); };
+  const goTo = (t, sub) => {
+    if (t !== tab) { const was = tab, f = actFilter, pt = planTab; navPush(() => { setTab(was); setActFilter(f); setPlanTab(pt); window.scrollTo(0, 0); }); }
+    setTab(t); if (t === "activity" && sub) setActFilter(sub); if (t === "plan" && sub) setPlanTab(sub); window.scrollTo(0, 0); };
   const showMonth = tab === "budget" || tab === "activity";
   const prefs = user.prefs || {};
   const start = user.month_start || 1;

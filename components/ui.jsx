@@ -1,5 +1,5 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -65,13 +65,41 @@ export function Icon({ name, size = 20, stroke = 2 }) {
   );
 }
 
+// ---------- phone back swipe / back button ----------
+// Every screen change (a pop-up opening, another tab) adds a step to the browser's history, so swiping
+// back goes to the screen before instead of leaving the app. A pop-up closed with X or Save leaves its
+// step behind, marked "done"; a back swipe skips over those.
+const navStack = [];
+let navReady = false;
+function navSetup() {
+  if (navReady || typeof window === "undefined") return;
+  navReady = true;
+  window.addEventListener("popstate", () => {
+    const top = navStack.pop();
+    if (!top) return;
+    if (top.done) { history.back(); return; }
+    top.done = true;
+    top.undo();
+  });
+}
+export function navPush(undo) {
+  navSetup();
+  const step = { undo, done: false };
+  navStack.push(step);
+  history.pushState({ pp: navStack.length }, "");
+  return step;
+}
+
 export function Sheet({ title, onClose, children, full, right }) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const k = (e) => e.key === "Escape" && onClose();
+    const k = (e) => e.key === "Escape" && closeRef.current();
     window.addEventListener("keydown", k);
     document.body.style.overflow = "hidden";
-    return () => { window.removeEventListener("keydown", k); document.body.style.overflow = ""; };
-  }, [onClose]);
+    const step = navPush(() => closeRef.current()); // back swipe closes this pop-up
+    return () => { step.done = true; window.removeEventListener("keydown", k); document.body.style.overflow = ""; };
+  }, []);
   return (
     <div className="overlay" onClick={onClose}>
       <div className={"sheet" + (full ? " full" : "")} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
