@@ -2,9 +2,17 @@ import { loadGuesser } from "@/lib/guess";
 import { q, one } from "@/lib/db";
 import { plaid, categoryHint } from "@/lib/plaid";
 import { looksLikeMove, targetOf } from "@/lib/transfers";
-import { addTransaction, monthStatus, categories } from "@/lib/budget";
+import { addTransaction, monthStatus, categories, ymOf } from "@/lib/budget";
+
+// The month a new bank starts from: the earliest open month, or this month if none is open
+export async function firstBudgetYm(hh) {
+  const h = await one(`SELECT month_start FROM households WHERE id=$1`, [hh]);
+  const open = await one(`SELECT ym FROM months WHERE household_id=$1 AND status='open' ORDER BY ym LIMIT 1`, [hh]);
+  return open?.ym || ymOf(new Date().toISOString().slice(0, 10), h?.month_start || 1);
+}
 
 export async function syncLink(hh, link) {
+  const ms = (await one(`SELECT month_start FROM households WHERE id=$1`, [hh]))?.month_start || 1;
   // accounts + balances
   const acc = await plaid("/accounts/get", { access_token: link.access_token });
   const ids = {};
@@ -24,6 +32,7 @@ export async function syncLink(hh, link) {
     const t = await plaid("/transactions/sync", { access_token: link.access_token, cursor, count: 250 });
     for (const x of [...t.added, ...t.modified]) {
       if (x.pending) continue;
+      if (link.from_ym && ymOf(x.date, ms) < link.from_ym) continue; // older than when this bank was linked: skip
       const a = ids[x.account_id];
       if (!a || a.type === "investment" || a.excluded) continue; // accounts turned off in Settings aren't brought in
       const r = await addTransaction(hh, {

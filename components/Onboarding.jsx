@@ -100,7 +100,7 @@ export default function Onboarding({ user, onDone }) {
           </button>
           <button className="option" onClick={() => finish("bank")} disabled={busy}>
             <span className="oi"><Icon name="bank" /></span>
-            <span><b>Link a bank or credit card</b><span className="small muted">Transactions come in automatically.</span></span>
+            <span><b>Link a bank or credit card</b><span className="small muted">Transactions come in automatically, starting this month.</span></span>
           </button>
           <button className="option" onClick={() => finish("photo")} disabled={busy}>
             <span className="oi"><Icon name="camera" /></span>
