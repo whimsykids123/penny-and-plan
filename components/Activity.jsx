@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, monthLabel } from "./ui";
 import { CatOptions as CatOpts, CatSelect } from "./Categories";
 import TxRow from "./TxRow";
@@ -78,11 +78,15 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
       <div className="card">
         {!items && <div className="empty"><span className="spin" /></div>}
         {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All caught up — every transaction has a category." : filter === "cash" ? "No cash transactions this month." : "No transactions this month yet."}</div>}
-        {shown.map((t) => (
+        {filter === "all" && shown.some((t) => t.category_id == null) && shown.some((t) => t.category_id != null) && <div className="group-head"><span className="group-title">Needs a category</span></div>}
+        {(filter === "all" ? [...shown.filter((t) => t.category_id == null), ...shown.filter((t) => t.category_id != null)] : shown).map((t, i, list) => (
           filter === "review" ? (
             <ReviewRow key={t.id} t={t} latestOpen={latestOpen} categories={categories} refresh={refresh} toast={toast} />
           ) : (
-            <TxRow key={t.id} t={t} categories={categories} onOpen={openTx} showCash={showCash} />
+            <Fragment key={t.id}>
+              {filter === "all" && i > 0 && list[i - 1].category_id == null && t.category_id != null && <div className="group-head" style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}><span className="group-title">Categorized</span></div>}
+              <TxRow t={t} categories={categories} onOpen={openTx} showCash={showCash} />
+            </Fragment>
           )
         ))}
       </div>
