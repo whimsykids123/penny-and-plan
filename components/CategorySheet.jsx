@@ -56,6 +56,7 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
           <div className="card flat" style={{ padding: 12 }}><div className="small muted">Planned</div><b className="num" style={{ fontSize: 18 }}>{money(planned)}</b></div>
           <div className="card flat" style={{ padding: 12 }}><div className="small muted">{income ? "Received" : "Spent"}</div><b className="num" style={{ fontSize: 18 }}>{money(total, true)}</b></div>
         </div>
+        <button className="btn" onClick={() => openAdd()}><Icon name="plus" size={18} /> Add transaction</button>
 
         {editDates && (
           <div className="card stack" style={{ gap: 8 }}>
