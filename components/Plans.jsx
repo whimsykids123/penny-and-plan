@@ -55,6 +55,7 @@ function Goals({ toast, categories = [], version }) {
   const [adding, setAdding] = useState(false);
   const [contrib, setContrib] = useState(null);
   const [linking, setLinking] = useState(null);
+  const [editing, setEditing] = useState(null);
   const lines = categories.filter((c) => c.kind !== "income");
   return (
     <>
@@ -76,13 +77,14 @@ function Goals({ toast, categories = [], version }) {
             </button>
             <div className="grid2" style={{ marginTop: 12 }}>
               <button className="btn sm secondary" style={{ width: "100%" }} onClick={() => setContrib(g)}>Add money</button>
-              <button className="btn sm ghost" style={{ width: "100%" }} onClick={async () => { if (confirm(`Delete ${g.name}?`)) { await api(`/api/items/goals?id=${g.id}`, { method: "DELETE" }); load(); } }}>Delete</button>
+              <button className="btn sm ghost" style={{ width: "100%" }} onClick={() => setEditing(g)}>Edit</button>
             </div>
           </div>
         );
       })}
       <button className="btn secondary" onClick={() => setAdding(true)}><Icon name="plus" size={18} /> New goal</button>
       {adding && <GoalForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); toast("Goal added"); }} />}
+      {editing && <EditGoal goal={editing} onClose={() => setEditing(null)} onDone={(msg) => { setEditing(null); load(); toast(msg); }} />}
       {linking && <LinkGoal goal={linking} lines={lines} onClose={() => setLinking(null)} onSave={async (cid) => {
         // keep what's counted so far when switching or unlinking, so the total doesn't drop
         await api("/api/items/goals", { method: "PATCH", body: { id: linking.id, saved: Number(linking.saved) + Number(linking.linked || 0), category_id: cid ? Number(cid) : "" } });
@@ -296,6 +298,39 @@ function GoalForm({ onClose, onDone }) {
         <div className="field"><label>Target date (optional)</label><input type="date" value={f.due || ""} onChange={(e) => setF({ ...f, due: e.target.value })} /></div>
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save} disabled={!f.name.trim()}>Save goal</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function EditGoal({ goal, onClose, onDone }) {
+  const linked = Number(goal.linked || 0);
+  const [f, setF] = useState({ name: goal.name, target: String(Number(goal.target)), saved: String(Number(goal.saved) + linked), due: goal.due ? String(goal.due).slice(0, 10) : "" });
+  const [err, setErr] = useState("");
+  const num = (k) => (e) => setF({ ...f, [k]: e.target.value.replace(/[^\d.]/g, "") });
+  async function save() {
+    try {
+      // the amount typed is the full total; the part added automatically is counted on top, so store the rest
+      await api("/api/items/goals", { method: "PATCH", body: { id: goal.id, name: f.name.trim() || goal.name, target: Number(f.target) || 0, saved: (Number(f.saved) || 0) - linked, due: f.due || "" } });
+      onDone("Goal updated");
+    } catch (e) { setErr(e.message); }
+  }
+  async function del() {
+    if (!confirm(`Delete ${goal.name}?`)) return;
+    await api(`/api/items/goals?id=${goal.id}`, { method: "DELETE" }); onDone("Goal deleted");
+  }
+  return (
+    <Sheet title={`Edit ${goal.name}`} onClose={onClose}>
+      <div className="stack">
+        <div className="field"><label>Goal name</label><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+        <div className="grid2">
+          <div className="field"><label>Saved so far</label><input inputMode="decimal" value={f.saved} onChange={num("saved")} /></div>
+          <div className="field"><label>Goal amount</label><input inputMode="decimal" value={f.target} onChange={num("target")} /></div>
+        </div>
+        <div className="field"><label>Target date (optional)</label><input type="date" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></div>
+        {err && <div className="error">{err}</div>}
+        <button className="btn" onClick={save}>Save</button>
+        <button className="btn danger" onClick={del}><Icon name="trash" size={18} /> Delete goal</button>
       </div>
     </Sheet>
   );
