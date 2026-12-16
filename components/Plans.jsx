@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, money, fmtDate, Icon, Sheet, todayIso } from "./ui";
 import { CatSelect } from "./Categories";
 
-export default function Plans({ prefs, tab, setTab, categories, toast, version, refresh }) {
+export default function Plans({ openTx, prefs, tab, setTab, categories, toast, version, refresh }) {
   const parts = ["goals", "bills", "debts", "cash"].filter((t) => !(prefs?.hidePlan || []).includes(t));
   if (parts.length && !parts.includes(tab)) setTimeout(() => setTab(parts[0]), 0);
   return (
@@ -17,7 +17,7 @@ export default function Plans({ prefs, tab, setTab, categories, toast, version, 
       {tab === "goals" && <Goals toast={toast} categories={categories} version={version} />}
       {tab === "bills" && <Bills toast={toast} />}
       {tab === "debts" && <Debts toast={toast} />}
-      {tab === "cash" && <Cash categories={categories} toast={toast} version={version} refresh={refresh} />}
+      {tab === "cash" && <Cash categories={categories} toast={toast} version={version} refresh={refresh} openTx={openTx} />}
     </div>
   );
 }
@@ -177,7 +177,7 @@ function Debts({ toast }) {
   );
 }
 
-function Cash({ categories, toast, version, refresh }) {
+function Cash({ categories, toast, version, refresh, openTx }) {
   const [data, setData] = useState(null);
   const [adding, setAdding] = useState(null);
   const load = () => api("/api/cash").then(setData);
@@ -194,12 +194,14 @@ function Cash({ categories, toast, version, refresh }) {
       </div>
       <div className="card">
         <h3>Cash activity</h3>
+        {data?.items.length > 0 && <div className="small muted" style={{ marginTop: -4 }}>Tap any line to edit or delete it.</div>}
         {data?.items.length === 0 && <div className="empty">Log cash you take out or spend so nothing slips through.</div>}
         {data?.items.map((t) => (
-          <div key={t.id} className="tx">
+          <button key={t.id} className="tx" style={{ width: "100%", textAlign: "left" }} onClick={() => openTx?.(t)}>
             <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)}{t.category_name ? ` · ${t.category_name}` : ""}</div></span>
             <span className={"tx-amt num " + (t.amount > 0 ? "good" : "")}>{money(t.amount, true)}</span>
-          </div>
+            <Icon name="chevR" size={16} />
+          </button>
         ))}
       </div>
       {adding && <CashForm dir={adding} categories={categories} onClose={() => setAdding(null)} onDone={(msg) => { setAdding(null); load(); refresh(); toast(msg); }} />}

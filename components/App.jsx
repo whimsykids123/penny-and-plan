@@ -142,7 +142,7 @@ export default function App() {
 
       {tab === "budget" && <Budget openHistory={() => setAdd("history")} openStatement={() => setAdd("photo")} ym={ym} data={data?.ym === ym ? data : null} user={user} theme={theme} refresh={refresh} toast={toast} goTo={goTo} openTx={setTx} />}
       {tab === "activity" && <Activity ym={ym} filter={actFilter} setFilter={setActFilter} categories={cats} latestOpen={data?.latestOpen} refresh={refresh} openTx={setTx} version={version} toast={toast} showCash={(user.prefs || {}).showCash !== false} />}
-      {tab === "plan" && <Plans prefs={prefs} tab={planTab} setTab={setPlanTab} categories={cats} toast={toast} version={version} refresh={refresh} />}
+      {tab === "plan" && <Plans openTx={setTxFull} prefs={prefs} tab={planTab} setTab={setPlanTab} categories={cats} toast={toast} version={version} refresh={refresh} />}
       {tab === "reports" && <Reports ym={ym} theme={theme} />}
       {tab === "settings" && <Settings user={user} members={me.members} refreshMe={loadMe} setTheme={setThemeKey} toast={toast} openBank={() => setAdd("bank")} bankVersion={version} categories={cats} refresh={refresh} />}
 

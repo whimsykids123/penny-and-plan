@@ -1,6 +1,6 @@
 import { q, one } from "@/lib/db";
 import { requireUser, handle, HttpError } from "@/lib/auth";
-import { monthStatus } from "@/lib/budget";
+import { monthStatus, ymOf } from "@/lib/budget";
 import { learnCategory } from "@/lib/guess";
 import { tokens, similarity } from "@/lib/guess-core";
 export const dynamic = "force-dynamic";
@@ -21,6 +21,13 @@ export const PATCH = handle(async (req, { params }) => {
     return { ok: true };
   }
   if (!t.needs_review && (await monthStatus(hh, t.ym)) === "closed") throw new HttpError(400, "This month is closed. Reopen it to make changes.");
+  // a new date (not for lines that came from the bank) — it moves to that date's month
+  if (b.date && t.source !== "bank" && String(b.date).slice(0, 10) !== String(t.date instanceof Date ? t.date.toISOString() : t.date).slice(0, 10)) {
+    const h = await one(`SELECT month_start FROM households WHERE id=$1`, [hh]);
+    const ym = ymOf(b.date, h?.month_start || 1);
+    if ((await monthStatus(hh, ym)) === "closed") throw new HttpError(400, "That date is in a closed month. Reopen it first.");
+    await q(`UPDATE transactions SET date=$1, ym=$2 WHERE id=$3`, [b.date, ym, t.id]);
+  }
   // paid in cash? (not for lines that came from the bank)
   if (typeof b.cash === "boolean" && t.source !== "bank") await q(`UPDATE transactions SET source=$1 WHERE id=$2`, [b.cash ? "cash" : (t.source === "cash" ? "manual" : t.source), t.id]);
   // Picking (or confirming) a category by hand teaches the app for next time
