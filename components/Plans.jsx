@@ -14,7 +14,7 @@ export default function Plans({ prefs, tab, setTab, categories, toast, version, 
           <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
         ))}
       </div>
-      {tab === "goals" && <Goals toast={toast} />}
+      {tab === "goals" && <Goals toast={toast} categories={categories} version={version} />}
       {tab === "bills" && <Bills toast={toast} />}
       {tab === "debts" && <Debts toast={toast} />}
       {tab === "cash" && <Cash categories={categories} toast={toast} version={version} refresh={refresh} />}
@@ -29,20 +29,27 @@ function useList(kind) {
   return [items, load];
 }
 
-function Goals({ toast }) {
+function Goals({ toast, categories = [], version }) {
   const [items, load] = useList("goals");
+  useEffect(() => { load(); }, [version]);
   const [adding, setAdding] = useState(false);
   const [contrib, setContrib] = useState(null);
+  const [linking, setLinking] = useState(null);
+  const lines = categories.filter((c) => c.kind !== "income");
   return (
     <>
       {items && items.length === 0 && <div className="card empty">Save toward something — a vacation, a new car, an emergency fund.</div>}
       {items?.map((g) => {
-        const pct = Number(g.target) > 0 ? Math.min(100, (Number(g.saved) / Number(g.target)) * 100) : 0;
+        const total = Number(g.saved) + Number(g.linked || 0);
+        const pct = Number(g.target) > 0 ? Math.min(100, Math.max(0, (total / Number(g.target)) * 100)) : 0;
         return (
           <div key={g.id} className="card">
             <div className="row"><b style={{ fontSize: 17 }}>{g.name}</b><span className="small muted">{Math.round(pct)}%</span></div>
             <div className="bar" style={{ height: 10 }}><div style={{ width: pct + "%", background: "var(--good)" }} /></div>
-            <div className="cat-sub num"><span>{money(g.saved)} saved</span><span>Goal {money(g.target)}{g.due ? ` by ${fmtDate(g.due)}` : ""}</span></div>
+            <div className="cat-sub num"><span>{money(total)} saved</span><span>Goal {money(g.target)}{g.due ? ` by ${fmtDate(g.due)}` : ""}</span></div>
+            <button className="small link" style={{ textAlign: "left", marginTop: 8 }} onClick={() => setLinking(g)}>
+              {g.category_id ? <>Adds automatically from <b>{g.category_name}</b>{Number(g.linked) ? ` · ${money(Number(g.linked))} so far` : ""} · change</> : "＋ Add automatically from a budget line"}
+            </button>
             <div className="grid2" style={{ marginTop: 12 }}>
               <button className="btn sm secondary" style={{ width: "100%" }} onClick={() => setContrib(g)}>Add money</button>
               <button className="btn sm ghost" style={{ width: "100%" }} onClick={async () => { if (confirm(`Delete ${g.name}?`)) { await api(`/api/items/goals?id=${g.id}`, { method: "DELETE" }); load(); } }}>Delete</button>
@@ -53,6 +60,11 @@ function Goals({ toast }) {
       <button className="btn secondary" onClick={() => setAdding(true)}><Icon name="plus" size={18} /> New goal</button>
       {adding && <ItemForm title="New goal" kind="goals" fields={[["name", "Goal name", "text"], ["target", "Target amount", "money"], ["saved", "Already saved", "money"], ["due", "Target date (optional)", "date"]]}
         onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); toast("Goal added"); }} />}
+      {linking && <LinkGoal goal={linking} lines={lines} onClose={() => setLinking(null)} onSave={async (cid) => {
+        // keep what's counted so far when switching or unlinking, so the total doesn't drop
+        await api("/api/items/goals", { method: "PATCH", body: { id: linking.id, saved: Number(linking.saved) + Number(linking.linked || 0), category_id: cid ? Number(cid) : "" } });
+        setLinking(null); load(); toast(cid ? "Linked — transactions on that line now add to this goal" : "Unlinked");
+      }} />}
       {contrib && <AmountSheet title={`Add to ${contrib.name}`} onClose={() => setContrib(null)} onSave={async (v) => {
         await api("/api/items/goals", { method: "PATCH", body: { id: contrib.id, saved: Number(contrib.saved) + v } });
         setContrib(null); load(); toast("Saved!");
@@ -226,6 +238,19 @@ function ItemForm({ title, kind, fields, onClose, onDone }) {
         ))}
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save}>Save</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function LinkGoal({ goal, lines, onClose, onSave }) {
+  const [cid, setCid] = useState(goal.category_id ? String(goal.category_id) : "");
+  return (
+    <Sheet title={`Add to ${goal.name} automatically`} onClose={onClose}>
+      <div className="stack">
+        <div className="small muted">Pick the budget line you use for this saving (like Fidelity or Savings). From now on, every transaction you put on that line adds to this goal. Money taken back out comes off.</div>
+        <CatSelect value={cid} onChange={setCid} categories={lines} empty="Not linked" />
+        <button className="btn" onClick={() => onSave(cid)}>Save</button>
       </div>
     </Sheet>
   );
