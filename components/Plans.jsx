@@ -29,6 +29,26 @@ function useList(kind) {
   return [items, load];
 }
 
+// A picture for each goal, picked from its name
+const GOAL_PICS = [
+  [/house|home|apartment|condo|down ?payment|mortgage|dira/i, "🏡", "#e8f3ec"],
+  [/car|auto|vehicle|van|minivan/i, "🚗", "#e7f0fb"],
+  [/vacation|trip|travel|holiday|israel|flight|getaway/i, "🏖️", "#fdf3e1"],
+  [/emergency|rainy|safety|cushion/i, "🛟", "#fde9e7"],
+  [/wedding|chasuna|engage|ring/i, "💍", "#f6ecfb"],
+  [/bar mitzvah|bas mitzvah|bat mitzvah|simcha|party|celebrat/i, "🎉", "#fdf0f6"],
+  [/baby|birth|nursery/i, "🍼", "#eef6fd"],
+  [/school|tuition|college|education|camp|yeshiva/i, "🎓", "#eef0fb"],
+  [/retire/i, "🌅", "#fdf1e6"],
+  [/phone|computer|laptop|tech|tablet/i, "💻", "#eef2f6"],
+  [/furniture|couch|kitchen|renovat|remodel/i, "🛋️", "#f3efe9"],
+  [/gift|present|chanukah|hanukkah|christmas/i, "🎁", "#fdecec"],
+  [/pet|dog|cat/i, "🐶", "#f7f0e6"],
+  [/invest|stock|fidelity|retire/i, "📈", "#e8f3ec"],
+];
+const goalPic = (name) => GOAL_PICS.find(([re]) => re.test(name || "")) || [null, "⭐", "#f3f1fb"];
+const GOAL_IDEAS = [["House", "🏡"], ["Car", "🚗"], ["Vacation", "🏖️"], ["Emergency fund", "🛟"], ["Wedding", "💍"], ["Simcha", "🎉"], ["Baby", "🍼"], ["Tuition", "🎓"], ["Furniture", "🛋️"], ["Gifts", "🎁"], ["Tech", "💻"], ["Something else", "⭐"]];
+
 function Goals({ toast, categories = [], version }) {
   const [items, load] = useList("goals");
   useEffect(() => { load(); }, [version]);
@@ -44,7 +64,11 @@ function Goals({ toast, categories = [], version }) {
         const pct = Number(g.target) > 0 ? Math.min(100, Math.max(0, (total / Number(g.target)) * 100)) : 0;
         return (
           <div key={g.id} className="card">
-            <div className="row"><b style={{ fontSize: 17 }}>{g.name}</b><span className="small muted">{Math.round(pct)}%</span></div>
+            <div className="row" style={{ gap: 12, marginBottom: 8 }}>
+              <span style={{ width: 52, height: 52, borderRadius: 16, background: goalPic(g.name)[2], display: "grid", placeItems: "center", fontSize: 30, flex: "none" }}>{pct >= 100 ? "🎉" : goalPic(g.name)[1]}</span>
+              <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 17 }}>{g.name}</b><div className="small muted">{pct >= 100 ? "You did it!" : `${money(Math.max(0, Number(g.target) - total))} to go`}</div></span>
+              <b className="num" style={{ fontSize: 18, color: "var(--good)" }}>{Math.round(pct)}%</b>
+            </div>
             <div className="bar" style={{ height: 10 }}><div style={{ width: pct + "%", background: "var(--good)" }} /></div>
             <div className="cat-sub num"><span>{money(total)} saved</span><span>Goal {money(g.target)}{g.due ? ` by ${fmtDate(g.due)}` : ""}</span></div>
             <button className="small link" style={{ textAlign: "left", marginTop: 8 }} onClick={() => setLinking(g)}>
@@ -58,8 +82,7 @@ function Goals({ toast, categories = [], version }) {
         );
       })}
       <button className="btn secondary" onClick={() => setAdding(true)}><Icon name="plus" size={18} /> New goal</button>
-      {adding && <ItemForm title="New goal" kind="goals" fields={[["name", "Goal name", "text"], ["target", "Target amount", "money"], ["saved", "Already saved", "money"], ["due", "Target date (optional)", "date"]]}
-        onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); toast("Goal added"); }} />}
+      {adding && <GoalForm onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); toast("Goal added"); }} />}
       {linking && <LinkGoal goal={linking} lines={lines} onClose={() => setLinking(null)} onSave={async (cid) => {
         // keep what's counted so far when switching or unlinking, so the total doesn't drop
         await api("/api/items/goals", { method: "PATCH", body: { id: linking.id, saved: Number(linking.saved) + Number(linking.linked || 0), category_id: cid ? Number(cid) : "" } });
@@ -238,6 +261,41 @@ function ItemForm({ title, kind, fields, onClose, onDone }) {
         ))}
         {err && <div className="error">{err}</div>}
         <button className="btn" onClick={save}>Save</button>
+      </div>
+    </Sheet>
+  );
+}
+
+function GoalForm({ onClose, onDone }) {
+  const [f, setF] = useState({ name: "" });
+  const [pick, setPick] = useState(null);
+  const [err, setErr] = useState("");
+  async function save() {
+    try {
+      await api("/api/items/goals", { body: { name: f.name, target: Number(f.target) || 0, saved: Number(f.saved) || 0, ...(f.due ? { due: f.due } : {}) } });
+      onDone();
+    } catch (e) { setErr(e.message); }
+  }
+  const money$ = (k) => (e) => setF({ ...f, [k]: e.target.value.replace(/[^\d.]/g, "") });
+  return (
+    <Sheet title="What are you saving for?" onClose={onClose}>
+      <div className="stack">
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8 }}>
+          {GOAL_IDEAS.map(([n, pic]) => (
+            <button key={n} onClick={() => { setPick(n); setF({ ...f, name: n === "Something else" ? "" : n }); }}
+              style={{ display: "grid", justifyItems: "center", gap: 4, padding: "10px 4px", borderRadius: 14, border: pick === n ? "2px solid var(--primary)" : "1px solid var(--line)", background: pick === n ? "var(--surface)" : goalPic(n)[2] }}>
+              <span style={{ fontSize: 28 }}>{pic}</span><span className="small" style={{ fontWeight: 600, lineHeight: 1.1, textAlign: "center" }}>{n}</span>
+            </button>
+          ))}
+        </div>
+        <div className="field"><label>Goal name</label><input value={f.name} placeholder="e.g. Trip to Israel" onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+        <div className="grid2">
+          <div className="field"><label>Target amount</label><input inputMode="decimal" value={f.target || ""} onChange={money$("target")} /></div>
+          <div className="field"><label>Already saved</label><input inputMode="decimal" value={f.saved || ""} onChange={money$("saved")} /></div>
+        </div>
+        <div className="field"><label>Target date (optional)</label><input type="date" value={f.due || ""} onChange={(e) => setF({ ...f, due: e.target.value })} /></div>
+        {err && <div className="error">{err}</div>}
+        <button className="btn" onClick={save} disabled={!f.name.trim()}>Save goal</button>
       </div>
     </Sheet>
   );
