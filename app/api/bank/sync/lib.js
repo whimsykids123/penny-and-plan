@@ -13,6 +13,17 @@ export async function firstBudgetYm(hh) {
 
 export async function syncLink(hh, link) {
   const ms = (await one(`SELECT month_start FROM households WHERE id=$1`, [hh]))?.month_start || 1;
+  // Banks linked before the start-month rule: set their start month once and clear out the older
+  // history they brought in (only lines nobody categorized by hand; closed months aren't touched)
+  if (!link.from_ym) {
+    link.from_ym = await firstBudgetYm(hh);
+    await q(`UPDATE bank_links SET from_ym=$1 WHERE id=$2`, [link.from_ym, link.id]);
+    await q(`DELETE FROM transactions t USING accounts a
+      WHERE a.id=t.account_id AND a.link_id=$2 AND t.household_id=$1 AND t.source='bank' AND t.ym < $3
+        AND (t.category_id IS NULL OR t.cat_auto)
+        AND NOT EXISTS (SELECT 1 FROM months m WHERE m.household_id=t.household_id AND m.ym=t.ym AND m.status='closed')`,
+      [hh, link.id, link.from_ym]);
+  }
   // accounts + balances
   const acc = await plaid("/accounts/get", { access_token: link.access_token });
   const ids = {};
