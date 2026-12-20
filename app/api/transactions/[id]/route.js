@@ -35,14 +35,14 @@ export const PATCH = handle(async (req, { params }) => {
   await q(`UPDATE transactions SET category_id=$1, description=COALESCE($2,description), amount=COALESCE($3,amount), note=$5, cat_auto=$6 WHERE id=$4`,
     [chose ? b.category_id : t.category_id, b.description ?? null, b.amount ?? null, t.id, b.note === undefined ? t.note : (b.note || null), chose ? false : t.cat_auto]);
   if (chose && b.category_id && (b.category_id !== t.category_id || t.cat_auto || b.description)) await learnCategory(hh, b.description ?? t.description, b.category_id);
-  // …and finds other lines from the same place, so the screen can ask which ones to change too
+  // …and finds other lines from the same place in this same month only (never past months), so the screen can ask which ones to change too
   let similar = [];
   if (chose && b.category_id && b.category_id !== t.category_id) {
     const mine = tokens(b.description ?? t.description);
     if (mine.length) {
       const rows = await q(`SELECT t.id, t.date, t.description, t.amount, t.category_id FROM transactions t LEFT JOIN months m ON m.household_id=t.household_id AND m.ym=t.ym
         WHERE t.household_id=$1 AND t.id<>$2 AND t.category_id IS DISTINCT FROM $4::int AND NOT t.needs_review AND COALESCE(m.status,'') <> 'closed'
-          AND sign(t.amount)=sign($3::numeric) ORDER BY t.date DESC LIMIT 3000`, [hh, t.id, b.amount ?? t.amount, b.category_id]);
+          AND sign(t.amount)=sign($3::numeric) AND t.ym=$5 ORDER BY t.date DESC LIMIT 3000`, [hh, t.id, b.amount ?? t.amount, b.category_id, t.ym]);
       similar = rows.filter((o) => similarity(mine, tokens(o.description)) >= 0.7).slice(0, 200);
     }
   }
