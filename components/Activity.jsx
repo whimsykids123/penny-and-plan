@@ -28,7 +28,6 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
     return () => { off = true; };
   }, [ym, filter, version, account]);
 
-  const isNew = (t) => t.category_id == null || t.cat_auto; // not reviewed by you yet
   const catName = (id) => categories.find((c) => c.id === id)?.name;
   const shown = (items || []).filter((t) => !q || t.description.toLowerCase().includes(q.toLowerCase()));
 
@@ -79,13 +78,12 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
       <div className="card">
         {!items && <div className="empty"><span className="spin" /></div>}
         {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All caught up — you've reviewed every transaction." : filter === "cash" ? "No cash transactions this month." : "No transactions this month yet."}</div>}
-        {filter === "all" && shown.some(isNew) && shown.some((t) => !isNew(t)) && <div className="group-head"><span className="group-title">New — tap to review</span></div>}
-        {(filter === "all" ? [...shown.filter(isNew), ...shown.filter((t) => !isNew(t))] : shown).map((t, i, list) => (
+        {/* one list by date — new ones just show a dashed date circle */}
+        {shown.map((t) => (
           filter === "review" ? (
             <ReviewRow key={t.id} t={t} latestOpen={latestOpen} categories={categories} refresh={refresh} toast={toast} />
           ) : (
             <Fragment key={t.id}>
-              {filter === "all" && i > 0 && isNew(list[i - 1]) && !isNew(t) && <div className="group-head" style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}><span className="group-title">Reviewed</span></div>}
               <TxRow t={t} categories={categories} onOpen={openTx} showCash={showCash} />
             </Fragment>
           )
