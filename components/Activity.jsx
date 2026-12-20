@@ -4,7 +4,8 @@ import { api, money, fmtDate, Icon, Sheet, monthLabel } from "./ui";
 import { CatOptions as CatOpts, CatSelect } from "./Categories";
 import TxRow from "./TxRow";
 
-export default function Activity({ ym, filter, setFilter, categories, latestOpen, refresh, openTx, version, toast, showCash = true }) {
+export default function Activity({ ym, filter: rawFilter, setFilter, categories, latestOpen, refresh, openTx, version, toast, showCash = true }) {
+  const filter = rawFilter === "review" ? "all" : rawFilter; // the Review tab is gone
   const [items, setItems] = useState(null);
   const [q, setQ] = useState("");
   const [dupeCount, setDupeCount] = useState(0);
@@ -22,7 +23,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
   useEffect(() => {
     const key = `${ym}|${filter}|${account}`;
     if (listKey.current !== key) { listKey.current = key; setItems(null); }
-    const url = filter === "review" ? "/api/transactions?view=review" : `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&unreviewed=1" : filter === "cash" ? "&cash=1" : ""}${account ? `&account=${account}` : ""}`;
+    const url = `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&unreviewed=1" : filter === "cash" ? "&cash=1" : ""}${account ? `&account=${account}` : ""}`;
     let off = false;
     api(url).then((r) => { if (!off) setItems(r.items); }).catch(() => { if (!off) setItems([]); });
     return () => { off = true; };
@@ -46,14 +47,13 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
         <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>All</button>
         <button className={filter === "uncategorized" ? "on" : ""} onClick={() => setFilter("uncategorized")}>New{newCount ? ` (${newCount})` : ""}</button>
         {showCash && <button className={filter === "cash" ? "on" : ""} onClick={() => setFilter("cash")}>Cash</button>}
-        <button className={filter === "review" ? "on" : ""} onClick={() => setFilter("review")}>Review</button>
       </div>
       {dupeCount > 0 && (
         <button className="banner" style={{ width: "100%", textAlign: "left" }} onClick={() => window.dispatchEvent(new Event("pp:dupes"))}>
           <Icon name="inbox" /><span className="grow"><b>{dupeCount} thing{dupeCount === 1 ? "" : "s"} may be counted twice</b> — duplicates or transfers between your accounts. Tap to review.</span><Icon name="chevR" size={16} />
         </button>
       )}
-      {filter !== "review" && (
+      {(
         <select value={account} onChange={(e) => setAccount(e.target.value)}>
           <option value="">All accounts & cards</option>
           {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.last4 ? ` ••${a.last4}` : ""}</option>)}
@@ -62,10 +62,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
           {showCash && <option value="cash">Cash</option>}
         </select>
       )}
-      {filter !== "review" && <input placeholder="Search transactions" value={q} onChange={(e) => setQ(e.target.value)} />}
-      {filter === "review" && (
-        <div className="banner"><Icon name="inbox" /><span className="grow">These came in after their month was closed. Choose which month each belongs to.</span></div>
-      )}
+      {<input placeholder="Search transactions" value={q} onChange={(e) => setQ(e.target.value)} />}
       {filter === "all" && items && shown.length > 0 && (
         <div className="row" style={{ justifyContent: "flex-end", gap: 6, marginBottom: -4 }}>
           <span className="small muted">List by</span>
@@ -77,16 +74,12 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
       ) : (
       <div className="card">
         {!items && <div className="empty"><span className="spin" /></div>}
-        {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All caught up — you've reviewed every transaction." : filter === "cash" ? "No cash transactions this month." : "No transactions this month yet."}</div>}
+        {items && shown.length === 0 && <div className="empty">{filter === "uncategorized" ? "All caught up — you've reviewed every transaction." : filter === "cash" ? "No cash transactions this month." : "No transactions this month yet."}</div>}
         {/* one list by date — new ones just show a dashed date circle */}
         {shown.map((t) => (
-          filter === "review" ? (
-            <ReviewRow key={t.id} t={t} latestOpen={latestOpen} categories={categories} refresh={refresh} toast={toast} />
-          ) : (
-            <Fragment key={t.id}>
-              <TxRow t={t} categories={categories} onOpen={openTx} onConfirmed={refresh} showCash={showCash} />
-            </Fragment>
-          )
+          <Fragment key={t.id}>
+            <TxRow t={t} categories={categories} onOpen={openTx} onConfirmed={refresh} showCash={showCash} />
+          </Fragment>
         ))}
       </div>
       )}
@@ -133,38 +126,6 @@ function Grouped({ items, categories, openTx, showCash }) {
 
 export const CatOptions = CatOpts;
 
-function ReviewRow({ t, latestOpen, categories, refresh, toast }) {
-  const own = t.ym;
-  const [target, setTarget] = useState(latestOpen || own);
-  const [cat, setCat] = useState(t.category_id || "");
-  const opts = [...new Set([latestOpen, own].filter(Boolean))];
-  async function assign() {
-    try { await api(`/api/transactions/${t.id}`, { method: "PATCH", body: { assign_ym: target, category_id: cat ? Number(cat) : null } }); refresh(); toast("Moved"); }
-    catch (e) { toast(e.message); }
-  }
-  async function del() {
-    if (!confirm("Delete this transaction?")) return;
-    await api(`/api/transactions/${t.id}`, { method: "DELETE" }); refresh();
-  }
-  return (
-    <div className="tx" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
-      <div className="row">
-        <span className="tx-main"><div className="tx-desc">{t.description}</div><div className="tx-meta">{fmtDate(t.date)} · dated in {monthLabel(own).name} (closed)</div></span>
-        <span className="tx-amt num">{money(t.amount, true)}</span>
-      </div>
-      <div className="grid2">
-        <select value={target} onChange={(e) => setTarget(e.target.value)}>
-          {opts.map((o) => <option key={o} value={o}>{monthLabel(o).name} {monthLabel(o).year}{o === own ? " (reopen first)" : ""}</option>)}
-        </select>
-        <CatSelect value={cat} onChange={setCat} categories={categories} empty="Category…" />
-      </div>
-      <div className="grid2">
-        <button className="btn sm danger" style={{ width: "100%" }} onClick={del}>Delete</button>
-        <button className="btn sm" style={{ width: "100%" }} onClick={assign}>Move to {monthLabel(target).name}</button>
-      </div>
-    </div>
-  );
-}
 
 export function TxSheet({ tx, categories, onClose, onDone, toast }) {
   const [cat, setCat] = useState(tx.category_id || "");

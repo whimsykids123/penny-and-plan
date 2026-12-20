@@ -1,7 +1,7 @@
 import { q } from "@/lib/db";
 import { requireUser, handle, encrypt, HttpError } from "@/lib/auth";
 import { THEMES } from "@/lib/themes";
-import { ymOf } from "@/lib/budget";
+import { ymOf, landingYm } from "@/lib/budget";
 export const dynamic = "force-dynamic";
 export const PATCH = handle(async (req) => {
   const user = await requireUser();
@@ -24,8 +24,7 @@ export const PATCH = handle(async (req) => {
       WHERE t.household_id=$1 AND NOT EXISTS (SELECT 1 FROM months m WHERE m.household_id=t.household_id AND m.ym=t.ym AND m.status='closed')`, [user.household_id]);
     for (const t of txs) {
       const ym = ymOf(t.date, ms);
-      const closed = await q(`SELECT 1 FROM months WHERE household_id=$1 AND ym=$2 AND status='closed'`, [user.household_id, ym]);
-      await q(`UPDATE transactions SET ym=$1, needs_review=$2 WHERE id=$3`, [ym, closed.length > 0, t.id]);
+      await q(`UPDATE transactions SET ym=$1, needs_review=false WHERE id=$2`, [await landingYm(user.household_id, ym), t.id]);
     }
   }
   if (b.ai_key !== undefined) {

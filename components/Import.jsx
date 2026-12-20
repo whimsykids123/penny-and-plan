@@ -77,7 +77,7 @@ export default function ImportSheet({ ym, categories, onClose, onDone, toast }) 
           const r = await api("/api/transactions", { body: { items: chunk } }); added += r.added; review += r.review;
         }
         window.dispatchEvent(new Event("pp:cats"));
-        toast(`Brought in ${added} transactions${review ? ` (${review} from closed months are in Review)` : ""}`);
+        toast(`Brought in ${added} transactions`);
       }
       onDone();
     } catch (e) { setErr(e.message); setBusy(""); }

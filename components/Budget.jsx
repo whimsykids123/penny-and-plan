@@ -70,9 +70,8 @@ export default function Budget({ openHistory, openStatement, ym, data, user, the
           <Icon name="inbox" /><span className="grow">Unfinished statement ({draftLines} lines) — tap to continue</span><Icon name="chevR" size={16} />
         </button>
       )}
-      {data.review > 0 && (
-        <button className="banner warn" onClick={() => goTo("activity", "review")}>
-          <Icon name="inbox" /><span className="grow">{data.review} transaction{data.review > 1 ? "s need" : " needs"} review</span><Icon name="chevR" size={16} />
+      {false && (
+        <button className="banner warn">
         </button>
       )}
       {status === "open" && data.uncategorized > 0 && (

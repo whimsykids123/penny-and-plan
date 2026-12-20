@@ -215,7 +215,7 @@ function CashForm({ dir, categories, onClose, onDone }) {
   async function save() {
     try {
       const r = await api("/api/transactions", { body: { date: f.date, description: f.description || "Cash", amount: (dir === "in" ? 1 : -1) * Number(f.amount), category_id: f.category_id || undefined, source: "cash" } });
-      onDone(r.review ? "Saved — waiting in Review (month closed)" : "Saved");
+      onDone("Saved");
     } catch (e) { setErr(e.message); }
   }
   return (

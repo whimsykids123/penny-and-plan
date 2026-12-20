@@ -9,10 +9,6 @@ export const GET = handle(async (req) => {
   const user = await requireUser();
   const sp = new URL(req.url).searchParams;
   const view = sp.get("view");
-  if (view === "review") {
-    return { items: await q(`SELECT t.*, a.name AS account_name FROM transactions t LEFT JOIN accounts a ON a.id=t.account_id
-      WHERE t.household_id=$1 AND t.needs_review ORDER BY t.date DESC, t.id DESC`, [user.household_id]) };
-  }
   const ym = sp.get("ym") || currentYm();
   const params = [user.household_id, ym];
   let extra = "";
