@@ -18,6 +18,8 @@ export const GET = handle(async (req) => {
   let extra = "";
   if (sp.get("category")) { params.push(Number(sp.get("category"))); extra += ` AND t.category_id=$${params.length}`; }
   if (sp.get("uncategorized")) extra += ` AND t.category_id IS NULL`;
+  // new = not reviewed by you yet (no category, or only our guess)
+  if (sp.get("unreviewed")) extra += ` AND (t.category_id IS NULL OR t.cat_auto)`;
   if (sp.get("cash")) extra += ` AND t.source='cash'`;
   // which account or card it came from
   const acct = sp.get("account");

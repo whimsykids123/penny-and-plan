@@ -8,8 +8,8 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
   const [items, setItems] = useState(null);
   const [q, setQ] = useState("");
   const [dupeCount, setDupeCount] = useState(0);
-  const [newCount, setNewCount] = useState(0); // still need a category
-  useEffect(() => { api(`/api/transactions?ym=${ym}&uncategorized=1`).then((r) => setNewCount(r.items.length)).catch(() => {}); }, [ym, version]);
+  const [newCount, setNewCount] = useState(0); // not reviewed yet (no category, or only our guess)
+  useEffect(() => { api(`/api/transactions?ym=${ym}&unreviewed=1`).then((r) => setNewCount(r.items.length)).catch(() => {}); }, [ym, version]);
   const [listBy, setListByState] = useState(() => { try { return localStorage.getItem("pp:listBy") || "line"; } catch { return "line"; } });
   const setListBy = (v) => { setListByState(v); try { localStorage.setItem("pp:listBy", v); } catch {} };
   const [account, setAccount] = useState("");
@@ -22,12 +22,13 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
   useEffect(() => {
     const key = `${ym}|${filter}|${account}`;
     if (listKey.current !== key) { listKey.current = key; setItems(null); }
-    const url = filter === "review" ? "/api/transactions?view=review" : `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&uncategorized=1" : filter === "cash" ? "&cash=1" : ""}${account ? `&account=${account}` : ""}`;
+    const url = filter === "review" ? "/api/transactions?view=review" : `/api/transactions?ym=${ym}${filter === "uncategorized" ? "&unreviewed=1" : filter === "cash" ? "&cash=1" : ""}${account ? `&account=${account}` : ""}`;
     let off = false;
     api(url).then((r) => { if (!off) setItems(r.items); }).catch(() => { if (!off) setItems([]); });
     return () => { off = true; };
   }, [ym, filter, version, account]);
 
+  const isNew = (t) => t.category_id == null || t.cat_auto; // not reviewed by you yet
   const catName = (id) => categories.find((c) => c.id === id)?.name;
   const shown = (items || []).filter((t) => !q || t.description.toLowerCase().includes(q.toLowerCase()));
 
@@ -77,14 +78,14 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
       ) : (
       <div className="card">
         {!items && <div className="empty"><span className="spin" /></div>}
-        {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All caught up — every transaction has a category." : filter === "cash" ? "No cash transactions this month." : "No transactions this month yet."}</div>}
-        {filter === "all" && shown.some((t) => t.category_id == null) && shown.some((t) => t.category_id != null) && <div className="group-head"><span className="group-title">Needs a category</span></div>}
-        {(filter === "all" ? [...shown.filter((t) => t.category_id == null), ...shown.filter((t) => t.category_id != null)] : shown).map((t, i, list) => (
+        {items && shown.length === 0 && <div className="empty">{filter === "review" ? "Nothing to review." : filter === "uncategorized" ? "All caught up — you've reviewed every transaction." : filter === "cash" ? "No cash transactions this month." : "No transactions this month yet."}</div>}
+        {filter === "all" && shown.some(isNew) && shown.some((t) => !isNew(t)) && <div className="group-head"><span className="group-title">New — tap to review</span></div>}
+        {(filter === "all" ? [...shown.filter(isNew), ...shown.filter((t) => !isNew(t))] : shown).map((t, i, list) => (
           filter === "review" ? (
             <ReviewRow key={t.id} t={t} latestOpen={latestOpen} categories={categories} refresh={refresh} toast={toast} />
           ) : (
             <Fragment key={t.id}>
-              {filter === "all" && i > 0 && list[i - 1].category_id == null && t.category_id != null && <div className="group-head" style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}><span className="group-title">Categorized</span></div>}
+              {filter === "all" && i > 0 && isNew(list[i - 1]) && !isNew(t) && <div className="group-head" style={{ borderTop: "1px solid var(--line)", paddingTop: 10 }}><span className="group-title">Reviewed</span></div>}
               <TxRow t={t} categories={categories} onOpen={openTx} showCash={showCash} />
             </Fragment>
           )
