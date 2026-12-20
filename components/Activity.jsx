@@ -84,7 +84,7 @@ export default function Activity({ ym, filter, setFilter, categories, latestOpen
             <ReviewRow key={t.id} t={t} latestOpen={latestOpen} categories={categories} refresh={refresh} toast={toast} />
           ) : (
             <Fragment key={t.id}>
-              <TxRow t={t} categories={categories} onOpen={openTx} showCash={showCash} />
+              <TxRow t={t} categories={categories} onOpen={openTx} onConfirmed={refresh} showCash={showCash} />
             </Fragment>
           )
         ))}
@@ -122,7 +122,7 @@ function Grouped({ items, categories, openTx, showCash }) {
                 <span className="row" style={{ gap: 6 }}><span className={"chev" + (isOpen ? " open" : "")}><Icon name="chevR" size={14} /></span><b style={{ fontWeight: 700 }}>{c.name}</b><span className="small muted">({txs.length})</span></span>
                 <b className={"num " + (sum > 0 ? "good" : "")}>{money(sum, true)}</b>
               </button>
-              {isOpen && txs.map((t) => <TxRow key={t.id} t={t} categories={categories} onOpen={openTx} showCash={showCash} indent />)}
+              {isOpen && txs.map((t) => <TxRow key={t.id} t={t} categories={categories} onOpen={openTx} onConfirmed={refresh} showCash={showCash} indent />)}
             </div>
           );
         })}

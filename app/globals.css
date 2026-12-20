@@ -191,6 +191,11 @@ table.sum td:first-child, table.sum th:first-child { text-align: left; }
 .txr-pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
   color: var(--primary); background: var(--primary-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .txr-pill.empty { border-style: dashed; border-color: var(--accent); color: var(--accent); background: transparent; }
+.txr { cursor: pointer; }
+.txr-cat { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
+.txr-pill.guess { border-style: dashed; }
+.txr-ok { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-content: center; border: 2px solid var(--good); color: var(--good); background: var(--surface); }
+.txr-ok:active { background: var(--good); color: var(--surface); }
 .txr-pill.cash::after { content: " · cash"; color: var(--good); }
 
 /* Start screen: group cards with a Planned column */

@@ -131,7 +131,7 @@ export default function CategorySheet({ ym, cat, status, onClose, openTx, refres
           <div className="row" style={{ marginBottom: 8 }}><h3 style={{ margin: 0 }}>Transactions</h3><button className="small link" onClick={() => openAdd()}>＋ Add transaction</button></div>
           {!items && <span className="spin" />}
           {items && items.length === 0 && <div className="empty">No transactions yet.</div>}
-          {items && items.map((t) => <TxRow key={t.id} t={t} categories={[cat]} onOpen={(x) => { onClose(); openTx(x); }} />)}
+          {items && items.map((t) => <TxRow key={t.id} t={t} categories={[cat]} onOpen={(x) => { onClose(); openTx(x); }} onConfirmed={() => { loadTx(); refresh(); }} />)}
         </div>
       </div>
       {addTx && (
